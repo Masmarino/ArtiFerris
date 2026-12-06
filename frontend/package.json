@@ -24,7 +24,7 @@
     "@angular/router": "^22.2.3",
     "@jsverse/transloco": "^8.4.0",
     "@masmarino/gabarit": "^2.2.1",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "marked": "^18.1.1",
     "qrcode": "^1.5.4",
     "rxjs": "~7.8.2",
