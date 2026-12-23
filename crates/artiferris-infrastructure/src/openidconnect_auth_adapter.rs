@@ -90,11 +90,11 @@ impl OpenidConnectAuthAdapter {
             nonce: nonce.secret().clone(),
             binding_hash: Self::binding_hash(binding_secret),
         };
-        encode(&Header::default(), &claims, &EncodingKey::from_secret(&self.state_key)).infra_err()
+        encode(&Header::default(), &claims, &EncodingKey::from_secret(&self.state_key).infra_err()?).infra_err()
     }
 
     fn decode_state(&self, raw_state: &str, expected_organization_id: Uuid, expected_binding_secret: &str) -> Result<StateClaims, DomainError> {
-        let data = decode::<StateClaims>(raw_state, &DecodingKey::from_secret(&self.state_key), &Validation::default()).infra_err()?;
+        let data = decode::<StateClaims>(raw_state, &DecodingKey::from_secret(&self.state_key).infra_err()?, &Validation::default()).infra_err()?;
         if data.claims.typ != OIDC_STATE_TOKEN_TYPE {
             return Err(DomainError::Infrastructure("not an oidc-state token".to_string()));
         }
@@ -234,7 +234,7 @@ mod tests {
         let organization_id = Uuid::new_v4();
         let token = adapter.encode_state(organization_id, &Nonce::new("test-nonce".to_string()), TEST_BINDING).unwrap();
 
-        let payload = decode::<serde_json::Value>(&token, &DecodingKey::from_secret(&adapter.state_key), &Validation::default()).unwrap().claims.to_string();
+        let payload = decode::<serde_json::Value>(&token, &DecodingKey::from_secret(&adapter.state_key).unwrap(), &Validation::default()).unwrap().claims.to_string();
 
         assert!(!payload.contains("pkce"), "got: {payload}");
         assert!(!payload.contains(adapter.pkce_verifier(TEST_BINDING).secret()), "got: {payload}");
@@ -287,7 +287,7 @@ mod tests {
             nonce: "test-nonce".to_string(),
             binding_hash: OpenidConnectAuthAdapter::binding_hash(TEST_BINDING),
         };
-        let token = encode(&Header::default(), &claims, &EncodingKey::from_secret(&adapter.state_key)).unwrap();
+        let token = encode(&Header::default(), &claims, &EncodingKey::from_secret(&adapter.state_key).unwrap()).unwrap();
 
         let result = adapter.decode_state(&token, organization_id, TEST_BINDING);
 

@@ -61,7 +61,7 @@ impl JwtDockerTokenIssuer {
             super_admin: is_super_admin,
             api_token: api_token_id,
         };
-        encode(&Header::default(), &claims, &EncodingKey::from_secret(&self.key)).infra_err()
+        encode(&Header::default(), &claims, &EncodingKey::from_secret(&self.key).infra_err()?).infra_err()
     }
 }
 
@@ -79,7 +79,7 @@ impl DockerTokenIssuerPort for JwtDockerTokenIssuer {
         // No leeway: the library's default of 60 seconds would stretch the token's short lifetime by half again.
         let mut validation = Validation::default();
         validation.leeway = 0;
-        let data = decode::<Claims>(token, &DecodingKey::from_secret(&self.key), &validation).infra_err()?;
+        let data = decode::<Claims>(token, &DecodingKey::from_secret(&self.key).infra_err()?, &validation).infra_err()?;
         if data.claims.typ != DOCKER_ACCESS_TOKEN_TYPE {
             return Err(DomainError::Infrastructure("not a docker access token".to_string()));
         }
@@ -150,7 +150,7 @@ mod tests {
             org: Uuid::new_v4(),
             super_admin: false,
         };
-        let token = encode(&Header::default(), &legacy, &EncodingKey::from_secret(&derive_signing_key(&secret, DOCKER_ACCESS_TOKEN_TYPE))).unwrap();
+        let token = encode(&Header::default(), &legacy, &EncodingKey::from_secret(&derive_signing_key(&secret, DOCKER_ACCESS_TOKEN_TYPE)).unwrap()).unwrap();
 
         assert!(JwtDockerTokenIssuer::new(secret).verify(&token).is_err());
     }
@@ -228,7 +228,7 @@ mod tests {
     fn a_token_lives_for_two_minutes() {
         let issuer = JwtDockerTokenIssuer::new("test-secret".to_string());
         let token = issuer.issue(Uuid::new_v4(), Uuid::new_v4(), false, None).unwrap();
-        let claims = decode::<Claims>(&token, &DecodingKey::from_secret(&derive_signing_key("test-secret", DOCKER_ACCESS_TOKEN_TYPE)), &Validation::default()).unwrap().claims;
+        let claims = decode::<Claims>(&token, &DecodingKey::from_secret(&derive_signing_key("test-secret", DOCKER_ACCESS_TOKEN_TYPE)).unwrap(), &Validation::default()).unwrap().claims;
 
         assert_eq!(claims.exp - claims.iat, 120);
     }
@@ -262,7 +262,7 @@ mod tests {
             org: Uuid::new_v4(),
             super_admin: true,
         };
-        let token = encode(&Header::default(), &claims, &EncodingKey::from_secret(b"test-secret")).unwrap();
+        let token = encode(&Header::default(), &claims, &EncodingKey::from_secret(b"test-secret").unwrap()).unwrap();
 
         assert!(JwtDockerTokenIssuer::new("test-secret".to_string()).verify(&token).is_err());
     }
