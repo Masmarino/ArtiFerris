@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM node:26-alpine3.24 AS build
+FROM --platform=$BUILDPLATFORM node:26-alpine3.25 AS build
 
 WORKDIR /app
 
