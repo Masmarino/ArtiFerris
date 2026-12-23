@@ -40,11 +40,11 @@ impl TokenIssuerPort for JwtMfaPendingTokenIssuer {
     fn issue(&self, user_id: Uuid, _ttl: Duration) -> Result<String, DomainError> {
         let now = Utc::now();
         let claims = Claims { sub: user_id, exp: (now + self.ttl).timestamp(), iat: now.timestamp(), typ: MFA_PENDING_TOKEN_TYPE.to_string(), jti: Uuid::new_v4() };
-        encode(&Header::default(), &claims, &EncodingKey::from_secret(&self.key)).infra_err()
+        encode(&Header::default(), &claims, &EncodingKey::from_secret(&self.key).infra_err()?).infra_err()
     }
 
     fn verify(&self, token: &str) -> Result<VerifiedToken, DomainError> {
-        let data = decode::<Claims>(token, &DecodingKey::from_secret(&self.key), &Validation::default()).infra_err()?;
+        let data = decode::<Claims>(token, &DecodingKey::from_secret(&self.key).infra_err()?, &Validation::default()).infra_err()?;
         if data.claims.typ != MFA_PENDING_TOKEN_TYPE {
             return Err(DomainError::Infrastructure("not an mfa-pending token".to_string()));
         }
@@ -111,7 +111,7 @@ mod tests {
             typ: MFA_PENDING_TOKEN_TYPE.to_string(),
             jti: Uuid::new_v4(),
         };
-        let token = encode(&Header::default(), &claims, &EncodingKey::from_secret(b"test-secret")).unwrap();
+        let token = encode(&Header::default(), &claims, &EncodingKey::from_secret(b"test-secret").unwrap()).unwrap();
 
         assert!(JwtMfaPendingTokenIssuer::new("test-secret".to_string()).verify(&token).is_err());
     }
@@ -120,7 +120,7 @@ mod tests {
     fn a_token_with_the_right_key_but_the_wrong_type_is_rejected() {
         let issuer = JwtMfaPendingTokenIssuer::new("test-secret".to_string());
         let claims = Claims { sub: Uuid::new_v4(), exp: (Utc::now() + Duration::minutes(5)).timestamp(), iat: Utc::now().timestamp(), typ: "session".to_string(), jti: Uuid::new_v4() };
-        let token = encode(&Header::default(), &claims, &EncodingKey::from_secret(&issuer.key)).unwrap();
+        let token = encode(&Header::default(), &claims, &EncodingKey::from_secret(&issuer.key).unwrap()).unwrap();
 
         assert!(issuer.verify(&token).is_err());
     }

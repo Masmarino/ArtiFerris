@@ -414,6 +414,21 @@ mod tests {
     use super::*;
     use crate::use_cases::verification_test_support::FakeVerification;
 
+    /// A passkey stored by webauthn-rs 0.5: the ones already in a database must keep signing their owner in.
+    const PASSKEY_STORED_BY_0_5: &str = r#"{"cred":{"cred_id":"dxl5hlPma_U7JdSYQYdm_StAh5zFlz9sG334Du0qwAk","cred":{"type_":"ES256","key":{"EC_EC2":{"curve":"SECP256R1","x":"Yo8uyIgrrqhy7lGlNPwvjaKKe_P23Uuv0EPdscNgjcE","y":"HoYavRaGP0w5GIUeJpP4T4XEySKZ27BsPUxorCPuONo"}}},"counter":1,"transports":null,"user_verified":true,"backup_eligible":false,"backup_state":false,"registration_policy":"required","extensions":{"cred_protect":"Ignored","hmac_create_secret":"NotRequested","appid":"NotRequested","cred_props":"Ignored"},"attestation":{"data":"Self_","metadata":"None"},"attestation_format":"packed"}}"#;
+
+    #[test]
+    fn a_passkey_stored_by_webauthn_rs_0_5_still_loads() {
+        let credential = WebauthnCredential { id: Uuid::new_v4(), user_id: Uuid::new_v4(), name: "MacBook".to_string(), passkey_data: PASSKEY_STORED_BY_0_5.as_bytes().to_vec(), created_at: Utc::now(), last_used_at: None };
+        let passkey = deserialize_passkey(&credential).unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&serialize_passkey(&passkey)).unwrap(), serde_json::from_str::<serde_json::Value>(PASSKEY_STORED_BY_0_5).unwrap(), "written back unchanged, so a rollback can still read it");
+        assert_eq!(passkey.cred_algorithm(), &COSEAlgorithm::ES256);
+
+        let webauthn = WebauthnBuilder::new("localhost", &Url::parse("https://localhost").unwrap()).unwrap().build().unwrap();
+        let (challenge, _) = webauthn.start_passkey_authentication(&[passkey]).unwrap();
+        assert_eq!(challenge.public_key.allow_credentials.len(), 1);
+    }
+
     struct FakeCredentials {
         by_user: StdMutex<StdHashMap<Uuid, Vec<WebauthnCredential>>>,
     }

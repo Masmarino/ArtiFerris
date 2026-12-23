@@ -1,4 +1,4 @@
-FROM node:26-alpine3.24@sha256:40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797 AS frontend-build
+FROM node:26-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS frontend-build
 
 WORKDIR /app/frontend
 
@@ -10,14 +10,14 @@ COPY frontend/ ./
 
 RUN npm run build -- --configuration production
 
-FROM rust:1.99.1-alpine3.24@sha256:b1d5dd5a22a09404d3e798c0cf051b689077360374eb505fa5bb93c479693d87 AS chef
+FROM rust:1.100.1-alpine3.25@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32 AS chef
 
 WORKDIR /app
 
 RUN apk add --no-cache pkgconfig build-base perl
 
 COPY rust-toolchain.toml ./
-RUN cargo install cargo-chef --version 0.1.78 --locked
+RUN cargo install cargo-chef --version 0.1.79 --locked
 
 FROM chef AS planner
 COPY Cargo.toml Cargo.lock ./
@@ -41,14 +41,14 @@ RUN cargo build --release -p artiferris-api --locked
 # Trivy, which ArtiFerris runs to scan pushed images, is built from source rather than taken from its release: the
 # published binaries lag behind the Go and golang.org/x/net security fixes. Same build as upstream's goreleaser
 # (static, CGO off), at the tag's commit, cross-compiled from the build platform.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine3.24@sha256:b8c9b82affbbb82a020bbcf998dad2ba9516944ac7e883524642a481a9505e9c AS trivy-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS trivy-build
 
 ARG TARGETARCH
-ARG TRIVY_VERSION=0.76.1
-ARG TRIVY_COMMIT=e713f67f7d54decdcd9b3132c9751833dcced698
+ARG TRIVY_VERSION=0.77.0
+ARG TRIVY_COMMIT=4443afacf0ed5869ea54462418ba06d9aaecdc0d
 # Modules bumped over what Trivy's go.mod pins (e.g. "golang.org/x/net@v0.60.0"), until a Trivy release ships them.
-# Empty while the release is current.
-ARG TRIVY_DEPENDENCY_FIXES=""
+# Empty when the release is current; x/net 0.64.0 fixes CVE-2026-97044.
+ARG TRIVY_DEPENDENCY_FIXES="golang.org/x/net@v0.64.0"
 
 # Never let go.mod pull another toolchain: the point is building with this one.
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
@@ -73,7 +73,7 @@ RUN if [ -n "$TRIVY_DEPENDENCY_FIXES" ]; then \
         -ldflags "-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=${TRIVY_VERSION}" \
         -o /out/trivy ./cmd/trivy
 
-FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS runtime
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
 
 WORKDIR /app
 
@@ -88,8 +88,11 @@ ENV STATIC_DIR=/app/static
 EXPOSE 8080
 
 # Numeric ids, so a Kubernetes runAsNonRoot check and the chart's fsGroup can name them. 100/101 is what
-# Alpine handed out before they were pinned, so volumes written by older images stay writable.
-RUN addgroup -S -g 101 artiferris && adduser -S -u 100 -G artiferris -h /app -H artiferris \
+# Alpine handed out before they were pinned, so volumes written by older images stay writable. Alpine 3.25's busybox
+# takes the same ids for klogd, which nothing here runs.
+RUN if getent passwd klogd > /dev/null; then deluser klogd; fi \
+    && if getent group klogd > /dev/null; then delgroup klogd; fi \
+    && addgroup -S -g 101 artiferris && adduser -S -u 100 -G artiferris -h /app -H artiferris \
     && mkdir -p /data \
     && chown -R 100:101 /app /data
 

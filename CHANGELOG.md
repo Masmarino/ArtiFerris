@@ -4,6 +4,25 @@ Toutes les évolutions notables d'ArtiFerris. Le format suit [Keep a Changelog](
 versions suivent [SemVer](https://semver.org/lang/fr/). Chaque section sert de texte à la release GitHub du même numéro : voir
 « Publier une version » plus bas.
 
+## [Non publié]
+
+### Modifié
+
+- **Nouvelle apparence de l'application** avec Gabarit 5.1 (au lieu de 2.2) : un fond en dégradé sous toute la fenêtre, des
+  surfaces plates à trait fin, et plus de cadre graphite autour de l'en-tête et du menu. Le logo a désormais une version pour
+  le fond clair et une pour le fond sombre. L'apparence du site public ne change pas.
+- **Dépendances à jour** (#229) : Rust 1.100.1 et toutes les crates, dont `webauthn-rs` 0.6 et `jsonwebtoken` 12 ; les
+  passkeys déjà enregistrées restent valables. Angular 22.3, Storybook 11, Vitest 5.1, Vite 8.4 et jsdom 31. TypeScript reste
+  en 6.0, la seule version qu'Angular 22 accepte.
+- **Images** : Alpine 3.25, Node 26.15.1, Go 1.27.5, PostgreSQL 18.7 et **Trivy 0.77.0**. L'image du site garde Alpine 3.24
+  pour nginx, qui n'a pas encore de version 3.25. PostgreSQL 19 demande une migration des données : il n'est pas concerné.
+
+### Sécurité
+
+- **DOMPurify 3.5.2**, qui nettoie le HTML affiché par l'application : les versions jusqu'à 3.4.18 laissaient passer des
+  expressions de gabarit (GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j). `domutils`, `cross-spawn`, `css-what` et `minimatch`,
+  utilisés par les outils de développement, sont corrigés aussi.
+
 ## [0.7.0] - 2026-10-23
 
 ### Ajouté

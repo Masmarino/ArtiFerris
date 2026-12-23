@@ -94,7 +94,7 @@ postgres:
   enabled: true
   user: artiferris
   database: artiferris
-  image: postgres:18-alpine3.24@sha256:898c60cb390d1085bc97bdd6a1ae968757421df394b071848b52b1c09c89d6a5
+  image: postgres:18-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
   # 70 is the postgres user of the alpine image.
   podSecurityContext:
     runAsNonRoot: true
