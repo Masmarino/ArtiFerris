@@ -5,12 +5,15 @@
       [attr.aria-label]="'catalog.explorer.heading' | transloco"
       class="public-layout__home"
     >
-      <!-- The light version of the logo, drawn for the graphite bar. -->
-      <img
-        src="/Logo_horizontal.png"
-        [alt]="'auth.login.logoAlt' | transloco"
-        class="public-layout__logo"
-      />
+      <!-- The bar shows the page's ground, light or dark: each has the logo drawn for it. -->
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="/Logo_horizontal_on_light.png" />
+        <img
+          src="/Logo_horizontal.png"
+          [alt]="'auth.login.logoAlt' | transloco"
+          class="public-layout__logo"
+        />
+      </picture>
     </a>
     <div
       class="public-layout__search"

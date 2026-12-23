@@ -23,12 +23,6 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-// The public pages and the sign-in pages open on the graphite of the shell's frame.
-.public-layout__header,
-.auth-layout.auth-layout {
-  @include tokens.frame-tokens;
-}
-
 // Fallback for components that do not handle reduced motion themselves (RGAA 10.11).
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -92,7 +86,6 @@ body {
   position: relative;
   display: block;
   min-height: 100dvh;
-  background: var(--bg-panel);
 }
 
 .auth-layout .gbt-auth-panel__panel.gbt-auth-panel__panel {
