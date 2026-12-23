@@ -47,8 +47,8 @@ ARG TARGETARCH
 ARG TRIVY_VERSION=0.77.0
 ARG TRIVY_COMMIT=4443afacf0ed5869ea54462418ba06d9aaecdc0d
 # Modules bumped over what Trivy's go.mod pins (e.g. "golang.org/x/net@v0.60.0"), until a Trivy release ships them.
-# Empty while the release is current.
-ARG TRIVY_DEPENDENCY_FIXES=""
+# Empty when the release is current; x/net 0.64.0 fixes CVE-2026-97044.
+ARG TRIVY_DEPENDENCY_FIXES="golang.org/x/net@v0.64.0"
 
 # Never let go.mod pull another toolchain: the point is building with this one.
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
@@ -88,8 +88,11 @@ ENV STATIC_DIR=/app/static
 EXPOSE 8080
 
 # Numeric ids, so a Kubernetes runAsNonRoot check and the chart's fsGroup can name them. 100/101 is what
-# Alpine handed out before they were pinned, so volumes written by older images stay writable.
-RUN addgroup -S -g 101 artiferris && adduser -S -u 100 -G artiferris -h /app -H artiferris \
+# Alpine handed out before they were pinned, so volumes written by older images stay writable. Alpine 3.25's busybox
+# takes the same ids for klogd, which nothing here runs.
+RUN if getent passwd klogd > /dev/null; then deluser klogd; fi \
+    && if getent group klogd > /dev/null; then delgroup klogd; fi \
+    && addgroup -S -g 101 artiferris && adduser -S -u 100 -G artiferris -h /app -H artiferris \
     && mkdir -p /data \
     && chown -R 100:101 /app /data
 
