@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use time::Date;
 use uuid::Uuid;
 
 use crate::error::DomainError;
@@ -13,7 +13,7 @@ pub const RETENTION_DAYS: i64 = 396;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DownloadCount {
-    pub day: NaiveDate,
+    pub day: Date,
     pub repository_id: Uuid,
     pub format: RepositoryFormat,
     /// The npm package name or the Docker image name.
@@ -39,5 +39,5 @@ pub trait DownloadStatsPort: Send + Sync {
     async fn add_batch(&self, counts: &[DownloadCount]) -> Result<(), DomainError>;
     async fn downloads_last_7_days(&self, repository_id: Uuid, format: RepositoryFormat, name: &str) -> Result<i64, DomainError>;
     /// Removes every day strictly before `day`; returns how many rows went.
-    async fn prune_before(&self, day: NaiveDate) -> Result<u64, DomainError>;
+    async fn prune_before(&self, day: Date) -> Result<u64, DomainError>;
 }

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::docker_registry::DockerManifestRepositoryPort;
 use artiferris_domain::docker_scan::DockerImageScanRepositoryPort;
 use artiferris_domain::npm_audit::DependencyAuditRepositoryPort;
@@ -40,7 +40,7 @@ impl VulnerabilitySummary {
 
 pub struct NpmPackageTreeVersion {
     pub version: String,
-    pub published_at: DateTime<Utc>,
+    pub published_at: OffsetDateTime,
     pub size_bytes: i64,
     pub deprecated: bool,
 }
@@ -206,7 +206,7 @@ mod tests {
     use super::*;
     use crate::use_cases::docker_test_support::{FakeDockerImageScanResults, FakeDockerManifestRepository};
     use crate::use_cases::npm_test_support::{FakeDependencyAuditResults, FakePackages};
-    use chrono::Duration;
+    use time::Duration;
     use artiferris_domain::docker_registry::{Digest, DockerImageName, DockerManifest, DockerMediaType};
     use artiferris_domain::docker_scan::{DockerImageScanResult, DockerVulnerability};
     use artiferris_domain::npm_audit::{DependencyAuditFinding, DependencyAuditResult, NpmAdvisory};
@@ -226,8 +226,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: NpmPackageName::parse(name).unwrap(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         }
@@ -246,7 +246,7 @@ mod tests {
             deprecated: false,
             deprecated_message: None,
             published_by: None,
-            published_at: Utc::now(),
+            published_at: OffsetDateTime::now_utc(),
             origin: NpmPackageOrigin::Local,
         }
     }
@@ -259,7 +259,7 @@ mod tests {
             digest: Digest::of(name.as_str().as_bytes()),
             media_type: DockerMediaType::DockerV2Manifest,
             body: b"{}".to_vec(),
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
         }
     }
 
@@ -270,7 +270,7 @@ mod tests {
         let package = sample_npm_package(repository_id, "left-pad");
         packages.create_package(&package).await.unwrap();
         let mut older = sample_npm_version(package.id, "1.0.0");
-        older.published_at = Utc::now() - Duration::days(1);
+        older.published_at = OffsetDateTime::now_utc() - Duration::days(1);
         let newer = sample_npm_version(package.id, "1.1.0");
         packages.insert_version(&older).await.unwrap();
         packages.insert_version(&newer).await.unwrap();
@@ -355,7 +355,7 @@ mod tests {
             .save(&DockerImageScanResult {
                 id: Uuid::new_v4(),
                 docker_manifest_id: manifest.id,
-                scanned_at: Utc::now(),
+                scanned_at: OffsetDateTime::now_utc(),
                 vulnerabilities: vec![vuln("CRITICAL"), vuln("HIGH"), vuln("HIGH"), vuln("low"), vuln("UNKNOWN")],
             })
             .await
@@ -386,11 +386,11 @@ mod tests {
         manifests.set_tag(repository_id, &name, "1.0.0", old_manifest.id).await.unwrap();
         manifests.set_tag(repository_id, &name, "latest", new_manifest.id).await.unwrap();
         scans
-            .save(&DockerImageScanResult { id: Uuid::new_v4(), docker_manifest_id: old_manifest.id, scanned_at: Utc::now(), vulnerabilities: vec![vuln("CRITICAL")] })
+            .save(&DockerImageScanResult { id: Uuid::new_v4(), docker_manifest_id: old_manifest.id, scanned_at: OffsetDateTime::now_utc(), vulnerabilities: vec![vuln("CRITICAL")] })
             .await
             .unwrap();
         scans
-            .save(&DockerImageScanResult { id: Uuid::new_v4(), docker_manifest_id: new_manifest.id, scanned_at: Utc::now(), vulnerabilities: vec![vuln("LOW")] })
+            .save(&DockerImageScanResult { id: Uuid::new_v4(), docker_manifest_id: new_manifest.id, scanned_at: OffsetDateTime::now_utc(), vulnerabilities: vec![vuln("LOW")] })
             .await
             .unwrap();
 
@@ -432,19 +432,19 @@ mod tests {
         let package = sample_npm_package(repository_id, "left-pad");
         packages.create_package(&package).await.unwrap();
         let mut older = sample_npm_version(package.id, "1.0.0");
-        older.published_at = Utc::now() - Duration::days(1);
+        older.published_at = OffsetDateTime::now_utc() - Duration::days(1);
         let newer = sample_npm_version(package.id, "1.1.0");
         packages.insert_version(&older).await.unwrap();
         packages.insert_version(&newer).await.unwrap();
         audits
-            .save(&DependencyAuditResult { id: Uuid::new_v4(), npm_package_version_id: older.id, scanned_at: Utc::now(), packages_scanned: 1, truncated: false, findings: vec![finding("critical")] })
+            .save(&DependencyAuditResult { id: Uuid::new_v4(), npm_package_version_id: older.id, scanned_at: OffsetDateTime::now_utc(), packages_scanned: 1, truncated: false, findings: vec![finding("critical")] })
             .await
             .unwrap();
         audits
             .save(&DependencyAuditResult {
                 id: Uuid::new_v4(),
                 npm_package_version_id: newer.id,
-                scanned_at: Utc::now(),
+                scanned_at: OffsetDateTime::now_utc(),
                 packages_scanned: 1,
                 truncated: false,
                 findings: vec![finding("moderate"), finding("moderate")],
@@ -551,7 +551,7 @@ mod tests {
         packages.create_package(&package).await.unwrap();
         for i in 0..300 {
             let mut version = sample_npm_version(package.id, &format!("1.0.{i}"));
-            version.published_at = Utc::now() - Duration::seconds(300 - i);
+            version.published_at = OffsetDateTime::now_utc() - Duration::seconds(300 - i);
             packages.insert_version(&version).await.unwrap();
         }
         let image = DockerImageName::parse("busy").unwrap();

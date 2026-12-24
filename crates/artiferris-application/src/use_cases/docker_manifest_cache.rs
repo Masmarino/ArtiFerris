@@ -35,7 +35,7 @@ mod tests {
             digest: artiferris_domain::docker_registry::Digest::of(b"proxied-manifest-bytes"),
             media_type: DockerMediaType::DockerV2Manifest,
             body: b"{}".to_vec(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         }
     }
 

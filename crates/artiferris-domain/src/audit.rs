@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -356,7 +356,7 @@ pub struct AuditEntry {
     pub aggregate_id: String,
     pub event_type: String,
     pub payload: serde_json::Value,
-    pub occurred_at: DateTime<Utc>,
+    pub occurred_at: OffsetDateTime,
     pub actor_id: Option<Uuid>,
     pub organization_id: Option<Uuid>,
 }
@@ -367,7 +367,7 @@ pub const MAX_AUDIT_PAGE_SIZE: i64 = 200;
 /// Position of an entry in the log's `(occurred_at, id)` descending order; a page starts strictly after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AuditCursor {
-    pub occurred_at: DateTime<Utc>,
+    pub occurred_at: OffsetDateTime,
     pub id: Uuid,
 }
 
@@ -377,8 +377,8 @@ pub struct AuditQueryFilter {
     pub exclude_aggregate_type: Option<String>,
     pub aggregate_id: Option<String>,
     pub actor_id: Option<Uuid>,
-    pub from: Option<DateTime<Utc>>,
-    pub to: Option<DateTime<Utc>>,
+    pub from: Option<OffsetDateTime>,
+    pub to: Option<OffsetDateTime>,
     /// Only entries stored under this organization. Entries without one match no organization.
     pub organization_id: Option<Uuid>,
     pub cursor: Option<AuditCursor>,
@@ -429,7 +429,7 @@ pub fn redact_secrets(payload: &mut serde_json::Value) {
 #[async_trait]
 pub trait AuditRetentionPort: Send + Sync {
     /// Deletes at most `limit` security and administrative events older than `cutoff`, oldest first; returns how many.
-    async fn delete_audit_events_before(&self, cutoff: DateTime<Utc>, limit: i64) -> Result<u64, EventStoreError>;
+    async fn delete_audit_events_before(&self, cutoff: OffsetDateTime, limit: i64) -> Result<u64, EventStoreError>;
 }
 
 #[async_trait]

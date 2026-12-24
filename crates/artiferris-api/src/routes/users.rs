@@ -42,9 +42,11 @@ struct UserResponse {
     email: Option<String>,
     /// `true` until the invitation link is used to set a real password.
     invitation_pending: bool,
-    created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+    created_at: time::OffsetDateTime,
     /// When the pending invitation's link stops working (already past for an expired one); `null` without one.
-    invitation_expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(with = "artiferris_domain::rfc3339::option")]
+    invitation_expires_at: Option<time::OffsetDateTime>,
     /// Whether the account has a second factor: a confirmed authenticator app or a passkey.
     mfa_enabled: bool,
 }
@@ -345,7 +347,7 @@ mod tests {
                 display_name: slug.to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -427,10 +429,10 @@ mod tests {
         let admin = json.as_array().unwrap().iter().find(|u| u["username"] == "admin").unwrap();
         assert_eq!(admin["invitation_pending"], false, "a user created outside the invitation flow must not show as pending");
         // The list says when each account was created, when an invitation expires, and whether a second factor is set.
-        let expires = chrono::DateTime::parse_from_rfc3339(invitee["invitation_expires_at"].as_str().unwrap()).unwrap();
-        assert!(expires > chrono::Utc::now() + chrono::Duration::hours(23), "an invitation lasts 24 hours");
+        let expires = artiferris_domain::rfc3339::parse(invitee["invitation_expires_at"].as_str().unwrap()).unwrap();
+        assert!(expires > time::OffsetDateTime::now_utc() + time::Duration::hours(23), "an invitation lasts 24 hours");
         assert_eq!(admin["invitation_expires_at"], serde_json::Value::Null);
-        assert!(chrono::DateTime::parse_from_rfc3339(admin["created_at"].as_str().unwrap()).is_ok());
+        assert!(artiferris_domain::rfc3339::parse(admin["created_at"].as_str().unwrap()).is_ok());
         assert_eq!(admin["mfa_enabled"], false);
     }
 
@@ -1173,7 +1175,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -1208,7 +1210,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -1246,7 +1248,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -1284,7 +1286,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -1323,7 +1325,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -1563,7 +1565,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -1608,7 +1610,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -1643,7 +1645,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();

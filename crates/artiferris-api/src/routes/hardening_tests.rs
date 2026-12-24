@@ -487,9 +487,9 @@ async fn a_table_full_of_spent_mfa_tokens_never_blocks_the_next_login(pool: sqlx
     for _ in 0..10_050 {
         assert!(state.used_mfa_tokens.consume(Uuid::new_v4(), &Uuid::new_v4().to_string()));
     }
-    let mfa_token = state.mfa_pending_token_issuer.issue(user_id, chrono::Duration::minutes(5)).unwrap();
+    let mfa_token = state.mfa_pending_token_issuer.issue(user_id, time::Duration::minutes(5)).unwrap();
     let app = build_router(state.clone());
-    let code = artiferris_application::use_cases::mfa::generate_totp_code_after_step(&enrollment.secret_base32, chrono::Utc::now().timestamp() / 30);
+    let code = artiferris_application::use_cases::mfa::generate_totp_code_after_step(&enrollment.secret_base32, time::OffsetDateTime::now_utc().unix_timestamp() / 30);
 
     let response = app
         .oneshot(

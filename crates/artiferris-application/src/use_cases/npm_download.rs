@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use chrono::Utc;
+use time::OffsetDateTime;
 use artiferris_domain::npm_package::{NpmPackageName, NpmPackageOrigin, NpmPackageRepositoryPort, NpmPackageVersion, NpmVersion};
 use artiferris_domain::npm_remote::RemoteNpmRegistryPort;
 use artiferris_domain::package_repository::{PackageRepositoryQueryPort, PackageRepositorySummary};
@@ -211,7 +211,7 @@ impl DownloadNpmTarballUseCase {
             deprecated: false,
             deprecated_message: None,
             published_by: None,
-            published_at: Utc::now(),
+            published_at: OffsetDateTime::now_utc(),
             origin: NpmPackageOrigin::ProxyCache,
         };
         match self.packages.insert_version(&npm_version).await {
@@ -261,8 +261,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: name.clone(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -281,7 +281,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: Utc::now(),
+                published_at: OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -310,8 +310,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: name.clone(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -330,7 +330,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: Utc::now(),
+                published_at: OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -390,9 +390,9 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: name.clone(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-            metadata_fetched_at: Some(Utc::now()),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
+            metadata_fetched_at: Some(OffsetDateTime::now_utc()),
             cached_metadata: Some(serde_json::json!({
                 "versions": {
                     "1.0.0": {
@@ -460,9 +460,9 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: name.clone(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-            metadata_fetched_at: Some(Utc::now()),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
+            metadata_fetched_at: Some(OffsetDateTime::now_utc()),
             cached_metadata: Some(serde_json::json!({
                 "versions": {
                     "1.0.0": {
@@ -558,9 +558,9 @@ mod tests {
                 id: Uuid::new_v4(),
                 package_repository_id: repository_id,
                 name: name.clone(),
-                created_at: Utc::now(),
-                updated_at: Utc::now(),
-                metadata_fetched_at: Some(Utc::now()),
+                created_at: OffsetDateTime::now_utc(),
+                updated_at: OffsetDateTime::now_utc(),
+                metadata_fetched_at: Some(OffsetDateTime::now_utc()),
                 cached_metadata: Some(serde_json::json!({ "versions": { "1.0.0": { "dist": dist } } })),
             })
             .await
@@ -632,7 +632,7 @@ mod tests {
         });
         packages
             .create_package(&NpmPackage {
-                id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: Some(Utc::now()),
+                id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: Some(OffsetDateTime::now_utc()),
                 cached_metadata: Some(serde_json::json!({ "versions": { "1.0.0": { "dist": { "tarball": "https://registry.example.com/left-pad/-/left-pad-1.0.0.tgz" } } } })),
             })
             .await

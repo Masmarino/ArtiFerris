@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::error::DomainError;
@@ -55,7 +55,7 @@ pub struct Organization {
     pub is_public: bool,
     /// A personal namespace's own hidden organization, left out of every organization listing and picker.
     pub is_personal: bool,
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
 }
 
 #[async_trait]
@@ -131,7 +131,7 @@ mod tests {
             display_name: "alice".to_string(),
             is_public: false,
             is_personal: true,
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
         };
         assert!(org.is_personal);
     }

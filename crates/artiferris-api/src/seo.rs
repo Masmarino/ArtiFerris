@@ -15,7 +15,7 @@ use artiferris_application::use_cases::seo::{catalog_path, owner_path, package_p
 use artiferris_domain::organization::PUBLIC_ORGANIZATION_ID;
 use artiferris_domain::public_catalog::{SitemapEntry, SitemapTarget, CATALOG_FORMATS};
 use artiferris_domain::user_preferences::Language;
-use chrono::{DateTime, SecondsFormat, Utc};
+use time::OffsetDateTime;
 use percent_encoding::percent_decode_str;
 
 use crate::routes::auth::peer_ip_bucket;
@@ -160,14 +160,14 @@ fn xml_escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 
-fn lastmod(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Secs, true)
+fn lastmod(at: OffsetDateTime) -> String {
+    artiferris_domain::rfc3339::format_seconds(at)
 }
 
 /// Every page worth listing, as `(absolute URL, last modification)`. The fixed pages come first.
-fn sitemap_urls(public_url: &str, entries: &[SitemapEntry]) -> Vec<(String, Option<DateTime<Utc>>)> {
+fn sitemap_urls(public_url: &str, entries: &[SitemapEntry]) -> Vec<(String, Option<OffsetDateTime>)> {
     let base = public_url.trim_end_matches('/');
-    let mut urls: Vec<(String, Option<DateTime<Utc>>)> = vec![(format!("{base}/explorer"), None)];
+    let mut urls: Vec<(String, Option<OffsetDateTime>)> = vec![(format!("{base}/explorer"), None)];
     urls.extend(CATALOG_FORMATS.iter().filter_map(|spec| catalog_path(spec.format)).map(|path| (format!("{base}{path}"), None)));
     urls.extend(entries.iter().map(|entry| {
         let path = match &entry.target {
@@ -620,7 +620,7 @@ mod tests {
     }
 
     fn entry(target: SitemapTarget, owner: OwnerRef) -> SitemapEntry {
-        SitemapEntry { owner, target, updated_at: "2026-09-20T10:00:00Z".parse().unwrap() }
+        SitemapEntry { owner, target, updated_at: artiferris_domain::rfc3339::parse("2026-09-20T10:00:00Z").unwrap() }
     }
 
     #[test]
@@ -672,7 +672,7 @@ mod tests {
         state.set_repository_visibility.execute(open, true, admin).await.unwrap();
         let closed = state.create_repository.execute(acme, "closed-npm", RepositoryFormat::Npm, RepositoryType::Hosted, None, None, None, admin).await.unwrap();
         for (repo, name, description) in [(open, "left-pad", "Pads strings on the left"), (closed, "secret-pad", "never listed")] {
-            let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repo, name: NpmPackageName::parse(name).unwrap(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+            let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repo, name: NpmPackageName::parse(name).unwrap(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
             state.npm_packages.create_package(&package).await.unwrap();
             state
                 .npm_packages
@@ -688,7 +688,7 @@ mod tests {
                     deprecated: false,
                     deprecated_message: None,
                     published_by: None,
-                    published_at: Utc::now(),
+                    published_at: OffsetDateTime::now_utc(),
                     origin: NpmPackageOrigin::Local,
                 })
                 .await
@@ -850,7 +850,7 @@ mod tests {
         let acme = state.organizations.find_by_slug(&artiferris_domain::organization::OrganizationSlug::parse("acme").unwrap()).await.unwrap().unwrap().id;
         let dotted = state.create_repository.execute(acme, "lib.name", RepositoryFormat::Npm, RepositoryType::Hosted, None, None, None, admin).await.unwrap();
         state.set_repository_visibility.execute(dotted, true, admin).await.unwrap();
-        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: dotted, name: NpmPackageName::parse("socket.io").unwrap(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: dotted, name: NpmPackageName::parse("socket.io").unwrap(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         state.npm_packages.create_package(&package).await.unwrap();
         state
             .npm_packages
@@ -866,7 +866,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: Utc::now(),
+                published_at: OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await

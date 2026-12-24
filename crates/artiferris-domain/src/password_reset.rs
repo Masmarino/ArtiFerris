@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::error::DomainError;
@@ -10,7 +10,7 @@ pub struct PasswordReset {
     pub user_id: Uuid,
     /// SHA-256 hex digest of the mailed token: the token itself is never stored.
     pub token_hash: String,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: OffsetDateTime,
 }
 
 #[async_trait]

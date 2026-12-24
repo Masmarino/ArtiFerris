@@ -23,8 +23,8 @@ struct UserRow {
     is_super_admin: bool,
     is_organization_admin: bool,
     organization_id: Uuid,
-    created_at: chrono::DateTime<chrono::Utc>,
-    tokens_valid_after: chrono::DateTime<chrono::Utc>,
+    created_at: time::OffsetDateTime,
+    tokens_valid_after: time::OffsetDateTime,
     email: Option<String>,
 }
 
@@ -168,7 +168,7 @@ impl UserRepositoryPort for PostgresUserRepository {
         sqlx::query!(
             "UPDATE users SET password_hash = $1, tokens_valid_after = $2 WHERE id = $3",
             new_password_hash,
-            chrono::Utc::now(),
+            time::OffsetDateTime::now_utc(),
             id
         )
         .execute(&mut *tx)
@@ -183,7 +183,7 @@ impl UserRepositoryPort for PostgresUserRepository {
         sqlx::query!(
             "UPDATE users SET is_super_admin = $1, tokens_valid_after = CASE WHEN $1 THEN tokens_valid_after ELSE $2 END WHERE id = $3",
             is_super_admin,
-            chrono::Utc::now(),
+            time::OffsetDateTime::now_utc(),
             id
         )
         .execute(&self.pool)
@@ -197,7 +197,7 @@ impl UserRepositoryPort for PostgresUserRepository {
         sqlx::query!(
             "UPDATE users SET is_organization_admin = $1, tokens_valid_after = CASE WHEN $1 THEN tokens_valid_after ELSE $2 END WHERE id = $3",
             is_organization_admin,
-            chrono::Utc::now(),
+            time::OffsetDateTime::now_utc(),
             id
         )
         .execute(&mut *tx)
@@ -273,7 +273,7 @@ impl UserRepositoryPort for PostgresUserRepository {
         sqlx::query!(
             "UPDATE users SET is_super_admin = $1, tokens_valid_after = CASE WHEN $1 THEN tokens_valid_after ELSE $2 END WHERE id = $3",
             is_super_admin,
-            chrono::Utc::now(),
+            time::OffsetDateTime::now_utc(),
             id
         )
         .execute(&mut *tx)
@@ -291,7 +291,7 @@ impl UserRepositoryPort for PostgresUserRepository {
 impl UserSecurityPort for PostgresUserRepository {
     async fn revoke_sessions(&self, id: Uuid, audit: Option<&AuditRecord>) -> Result<(), DomainError> {
         let mut tx = self.pool.begin().await.infra_err()?;
-        sqlx::query!("UPDATE users SET tokens_valid_after = $1 WHERE id = $2", chrono::Utc::now(), id).execute(&mut *tx).await.infra_err()?;
+        sqlx::query!("UPDATE users SET tokens_valid_after = $1 WHERE id = $2", time::OffsetDateTime::now_utc(), id).execute(&mut *tx).await.infra_err()?;
         crate::postgres::event_publisher::insert_audit(&mut tx, audit).await?;
         tx.commit().await.infra_err()?;
         Ok(())
@@ -320,7 +320,7 @@ impl UserSecurityPort for PostgresUserRepository {
             "UPDATE users SET username = $1, password_hash = $2, tokens_valid_after = $3 WHERE id = $4",
             username.as_str(),
             new_password_hash,
-            chrono::Utc::now(),
+            time::OffsetDateTime::now_utc(),
             id
         )
         .execute(&mut *tx)
@@ -394,7 +394,7 @@ mod tests {
     async fn activating_an_invited_user_sets_the_chosen_username_and_refuses_a_taken_one(pool: sqlx::PgPool) {
         let repo = PostgresUserRepository::new(pool.clone());
         let org = Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
-        let make = |name: &str| User { id: Uuid::new_v4(), username: Username::parse(name).unwrap(), password_hash: "x".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: org, created_at: chrono::Utc::now(), tokens_valid_after: chrono::Utc::now(), email: None };
+        let make = |name: &str| User { id: Uuid::new_v4(), username: Username::parse(name).unwrap(), password_hash: "x".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: org, created_at: time::OffsetDateTime::now_utc(), tokens_valid_after: time::OffsetDateTime::now_utc(), email: None };
         let taken = make("florian");
         let invited = make("invite-0123456789ab");
         repo.insert(&taken).await.unwrap();
@@ -422,8 +422,8 @@ mod tests {
             is_super_admin: true,
             is_organization_admin: false,
             organization_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: None,
         };
         repo.insert(&user).await.unwrap();
@@ -450,8 +450,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: Some("florian@example.com".to_string()),
         };
         repo.insert(&user).await.unwrap();
@@ -476,8 +476,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: None,
         };
         repo.insert(&user).await.unwrap();
@@ -495,8 +495,8 @@ mod tests {
             is_super_admin: true,
             is_organization_admin: false,
             organization_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: None,
         };
         let admin_b = User {
@@ -506,8 +506,8 @@ mod tests {
             is_super_admin: true,
             is_organization_admin: false,
             organization_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: None,
         };
         repo.insert(&admin_a).await.unwrap();
@@ -541,8 +541,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: None,
         };
         repo.insert(&user).await.unwrap();
@@ -561,8 +561,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id,
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: None,
         }
     }
@@ -716,8 +716,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: None,
         };
         repo.insert(&user).await.unwrap();
@@ -732,13 +732,13 @@ mod tests {
         User {
             is_super_admin,
             is_organization_admin,
-            tokens_valid_after: chrono::Utc::now() - chrono::Duration::hours(1),
+            tokens_valid_after: time::OffsetDateTime::now_utc() - time::Duration::hours(1),
             ..user(username, Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap())
         }
     }
 
     async fn tokens_were_revoked(repo: &PostgresUserRepository, id: Uuid) -> bool {
-        repo.find_by_id(id).await.unwrap().unwrap().tokens_valid_after > chrono::Utc::now() - chrono::Duration::minutes(1)
+        repo.find_by_id(id).await.unwrap().unwrap().tokens_valid_after > time::OffsetDateTime::now_utc() - time::Duration::minutes(1)
     }
 
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]

@@ -13,7 +13,7 @@ use artiferris_application::use_cases::public_catalog::{format_key, RawCatalogSe
 use uuid::Uuid;
 use artiferris_domain::package_repository::{RepositoryFormat, RepositoryType};
 use artiferris_domain::public_catalog::{CatalogEntry, CatalogMatch, OwnerKind};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use serde::{Deserialize, Serialize};
 
 use crate::auth_middleware::AuthUser;
@@ -143,7 +143,8 @@ struct EntryResponse {
     description: Option<String>,
     keywords: Vec<String>,
     latest: Option<String>,
-    updated_at: DateTime<Utc>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+    updated_at: OffsetDateTime,
     downloads_7d: i64,
     match_kind: Option<&'static str>,
     repository: RepositoryRefResponse,
@@ -388,7 +389,7 @@ mod tests {
             description: None,
             keywords: vec![],
             latest: None,
-            updated_at: Utc::now(),
+            updated_at: OffsetDateTime::now_utc(),
             downloads_7d: 0,
             match_kind: None,
             repository_id: Uuid::nil(),
@@ -431,7 +432,7 @@ mod tests {
     }
 
     async fn publish_npm(state: &AppState, repository_id: Uuid, name: &str, description: &str) {
-        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: NpmPackageName::parse(name).unwrap(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: NpmPackageName::parse(name).unwrap(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         state.npm_packages.create_package(&package).await.unwrap();
         state
             .npm_packages
@@ -447,7 +448,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: Utc::now(),
+                published_at: OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -757,7 +758,7 @@ mod tests {
         }
         state
             .download_stats
-            .add_batch(&[DownloadCount { day: Utc::now().date_naive(), repository_id: repo, format: RepositoryFormat::Npm, name: "busy".to_string(), downloads: 12 }])
+            .add_batch(&[DownloadCount { day: OffsetDateTime::now_utc().date(), repository_id: repo, format: RepositoryFormat::Npm, name: "busy".to_string(), downloads: 12 }])
             .await
             .unwrap();
         let app = build_router(state);

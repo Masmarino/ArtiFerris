@@ -33,8 +33,8 @@ impl CreateUserUseCase {
             is_super_admin,
             is_organization_admin: false,
             organization_id,
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: None,
         };
         self.users.insert(&user).await?;
@@ -75,7 +75,7 @@ impl AuthenticateUserUseCase {
             return Err(ApplicationError::InvalidCredentials);
         }
         let settings = self.system_settings.get(user.organization_id).await?;
-        Ok(self.tokens.issue(user.id, chrono::Duration::hours(settings.session_ttl_hours as i64))?)
+        Ok(self.tokens.issue(user.id, time::Duration::hours(settings.session_ttl_hours as i64))?)
     }
 }
 
@@ -422,7 +422,7 @@ mod tests {
 
     #[async_trait]
     impl TokenIssuerPort for FakeTokenIssuer {
-        fn issue(&self, user_id: Uuid, _ttl: chrono::Duration) -> Result<String, DomainError> {
+        fn issue(&self, user_id: Uuid, _ttl: time::Duration) -> Result<String, DomainError> {
             Ok(format!("token:{user_id}"))
         }
         fn verify(&self, token: &str) -> Result<artiferris_domain::user::VerifiedToken, DomainError> {
@@ -430,7 +430,7 @@ mod tests {
                 .strip_prefix("token:")
                 .and_then(|s| Uuid::parse_str(s).ok())
                 .ok_or_else(|| DomainError::InvalidUsername("bad token".to_string()))?;
-            Ok(artiferris_domain::user::VerifiedToken { user_id, issued_at: chrono::Utc::now() })
+            Ok(artiferris_domain::user::VerifiedToken { user_id, issued_at: time::OffsetDateTime::now_utc() })
         }
     }
 
@@ -856,8 +856,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: Uuid::new_v4(),
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: email.map(str::to_string),
         }
     }

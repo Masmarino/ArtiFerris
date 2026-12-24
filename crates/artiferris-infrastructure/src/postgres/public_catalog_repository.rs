@@ -325,7 +325,7 @@ struct EntryRow {
     description: Option<String>,
     keywords: Vec<String>,
     latest: Option<String>,
-    updated_at: chrono::DateTime<chrono::Utc>,
+    updated_at: time::OffsetDateTime,
     downloads_7d: i64,
     tier: Option<i32>,
     repository_id: Uuid,
@@ -447,7 +447,7 @@ impl PublicCatalogPort for PostgresPublicCatalog {
     }
 
     async fn sitemap_entries(&self, limit: usize) -> Result<Vec<SitemapEntry>, DomainError> {
-        type Row = (String, String, Option<String>, Option<String>, Option<String>, chrono::DateTime<chrono::Utc>);
+        type Row = (String, String, Option<String>, Option<String>, Option<String>, time::OffsetDateTime);
         let (mut tx, _slot) = self.begin_in(&self.sitemap_slots, SITEMAP_STATEMENT_TIMEOUT_MS).await?;
         let rows: Vec<Row> = sqlx::query_as(AssertSqlSafe(format!("{PUBLIC_REPOSITORIES}{SITEMAP}"))).bind(i64::try_from(limit).unwrap_or(i64::MAX)).fetch_all(&mut *tx).await.map_err(query_err)?;
         rows.into_iter()
@@ -552,15 +552,15 @@ impl PostgresPublicCatalog {
 #[cfg(test)]
 mod tests {
     use artiferris_application::use_cases::personal_repository::personal_organization_slug;
-    use chrono::{DateTime, Duration, Utc};
+    use time::{Duration, OffsetDateTime};
     use uuid::Uuid;
 
     use super::*;
 
     const PUBLIC_ORG: &str = "00000000-0000-0000-0000-000000000001";
 
-    fn ago(days: i64) -> DateTime<Utc> {
-        Utc::now() - Duration::days(days)
+    fn ago(days: i64) -> OffsetDateTime {
+        OffsetDateTime::now_utc() - Duration::days(days)
     }
 
     async fn insert_organization(pool: &PgPool, slug: &str, display_name: &str, is_personal: bool) -> Uuid {
@@ -594,11 +594,11 @@ mod tests {
 
     struct Version<'a> {
         version: &'a str,
-        published: DateTime<Utc>,
+        published: OffsetDateTime,
         manifest: serde_json::Value,
     }
 
-    fn version(version: &str, published: DateTime<Utc>) -> Version<'_> {
+    fn version(version: &str, published: OffsetDateTime) -> Version<'_> {
         Version { version, published, manifest: serde_json::json!({ "name": "x", "version": version }) }
     }
 
@@ -617,7 +617,7 @@ mod tests {
         }
     }
 
-    async fn add_docker(pool: &PgPool, repository: Uuid, image: &str, tags: &[(&str, DateTime<Utc>)]) {
+    async fn add_docker(pool: &PgPool, repository: Uuid, image: &str, tags: &[(&str, OffsetDateTime)]) {
         for (tag, updated_at) in tags {
             let manifest_id = Uuid::new_v4();
             sqlx::query("INSERT INTO docker_manifests (id, package_repository_id, image_name, digest, media_type, body) VALUES ($1, $2, $3, $4, 'm', ''::bytea)")
@@ -705,7 +705,7 @@ mod tests {
 
         let entry = &page.items[0];
         assert_eq!((entry.latest.as_deref(), entry.description.as_deref(), entry.keywords.clone()), (Some("1.0.0"), Some("stable one"), vec!["ui".to_string()]));
-        assert_eq!(entry.updated_at.date_naive(), ago(1).date_naive(), "updated_at is the newest publication, whichever version is tagged latest");
+        assert_eq!(entry.updated_at.date(), ago(1).date(), "updated_at is the newest publication, whichever version is tagged latest");
     }
 
     #[sqlx::test]
@@ -1095,9 +1095,9 @@ mod tests {
             ],
             "the private repository and its package never appear"
         );
-        let package_updated = |name: &str| entries.iter().find(|e| matches!(&e.target, SitemapTarget::Package { name: n, .. } if n == name)).unwrap().updated_at.date_naive();
-        assert_eq!(package_updated("pkg"), ago(2).date_naive());
-        assert_eq!(package_updated("api"), ago(3).date_naive());
+        let package_updated = |name: &str| entries.iter().find(|e| matches!(&e.target, SitemapTarget::Package { name: n, .. } if n == name)).unwrap().updated_at.date();
+        assert_eq!(package_updated("pkg"), ago(2).date());
+        assert_eq!(package_updated("api"), ago(3).date());
     }
 
     #[sqlx::test]

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::docker_scan::{DockerImageScanRepositoryPort, DockerImageScanResult, DockerVulnerability};
 use artiferris_domain::error::DomainError;
 use crate::error_ext::InfraErr;
@@ -19,7 +19,7 @@ impl PostgresDockerImageScanRepository {
 struct ScanRow {
     id: Uuid,
     docker_manifest_id: Uuid,
-    scanned_at: DateTime<Utc>,
+    scanned_at: OffsetDateTime,
     vulnerabilities: serde_json::Value,
 }
 
@@ -114,7 +114,7 @@ mod tests {
         DockerImageScanResult {
             id: Uuid::new_v4(),
             docker_manifest_id,
-            scanned_at: Utc::now(),
+            scanned_at: OffsetDateTime::now_utc(),
             vulnerabilities: vec![DockerVulnerability {
                 id: "CVE-2022-4450".to_string(),
                 package_name: "libcrypto1.1".to_string(),

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::organization::{Organization, OrganizationRepositoryPort};
 use artiferris_domain::package_repository::{PackageRepositoryQueryPort, RepositoryFormat, RepositoryType};
 use artiferris_domain::permission::{PermissionQueryPort, Role};
@@ -16,7 +16,7 @@ pub struct ExportedUser {
     pub id: Uuid,
     pub username: String,
     pub is_super_admin: bool,
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
     pub email: Option<String>,
 }
 
@@ -69,7 +69,7 @@ pub struct ExportedPermission {
 /// No packages/images (too large) and no credentials — this file gets downloaded to disk.
 #[derive(Debug, Clone)]
 pub struct ConfigurationExport {
-    pub exported_at: DateTime<Utc>,
+    pub exported_at: OffsetDateTime,
     pub users: Vec<ExportedUser>,
     pub repositories: Vec<ExportedRepository>,
     pub permissions: Vec<ExportedPermission>,
@@ -117,7 +117,7 @@ impl ExportConfigurationUseCase {
         let system_settings = self.system_settings.get(artiferris_domain::organization::PUBLIC_ORGANIZATION_ID).await?;
 
         Ok(ConfigurationExport {
-            exported_at: Utc::now(),
+            exported_at: OffsetDateTime::now_utc(),
             users: users
                 .into_iter()
                 .map(|u| ExportedUser { id: u.id, username: u.username.as_str().to_string(), is_super_admin: u.is_super_admin, created_at: u.created_at, email: u.email })
@@ -158,8 +158,8 @@ mod tests {
         let member_id = Uuid::new_v4();
         let repo_id = Uuid::new_v4();
         let users = Arc::new(FakeUsers::seeded(vec![
-            User { id: admin_id, username: Username::parse("admin").unwrap(), password_hash: "secret-hash".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: Some("admin@example.com".to_string()) },
-            User { id: member_id, username: Username::parse("member").unwrap(), password_hash: "secret-hash".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None },
+            User { id: admin_id, username: Username::parse("admin").unwrap(), password_hash: "secret-hash".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: Some("admin@example.com".to_string()) },
+            User { id: member_id, username: Username::parse("member").unwrap(), password_hash: "secret-hash".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None },
         ]));
         let repositories = Arc::new(FakeRepositoryQuery {
             repos: vec![PackageRepositorySummary {

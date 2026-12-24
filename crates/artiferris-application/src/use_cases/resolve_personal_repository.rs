@@ -61,8 +61,8 @@ mod tests {
                 is_super_admin: false,
                 is_organization_admin: false,
                 organization_id: PUBLIC_ORGANIZATION_ID,
-                created_at: chrono::Utc::now(),
-                tokens_valid_after: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
+                tokens_valid_after: time::OffsetDateTime::now_utc(),
                 email: None,
             })
             .await

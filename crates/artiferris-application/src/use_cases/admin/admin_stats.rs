@@ -48,8 +48,8 @@ mod tests {
         let repo_a = Uuid::new_v4();
         let repo_b = Uuid::new_v4();
         let users = Arc::new(FakeUsers::seeded(vec![
-            User { id: user_id, username: Username::parse("florian").unwrap(), password_hash: "hash".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: chrono::Utc::now(), tokens_valid_after: chrono::Utc::now(), email: None },
-            User { id: other_user_id, username: Username::parse("regular").unwrap(), password_hash: "hash".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: chrono::Utc::now(), tokens_valid_after: chrono::Utc::now(), email: None },
+            User { id: user_id, username: Username::parse("florian").unwrap(), password_hash: "hash".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: time::OffsetDateTime::now_utc(), tokens_valid_after: time::OffsetDateTime::now_utc(), email: None },
+            User { id: other_user_id, username: Username::parse("regular").unwrap(), password_hash: "hash".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: time::OffsetDateTime::now_utc(), tokens_valid_after: time::OffsetDateTime::now_utc(), email: None },
         ]));
         let repos = Arc::new(FakeRepositoryQuery {
             repos: vec![

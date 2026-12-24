@@ -10,7 +10,8 @@ thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
-chrono = { version = "0.4", features = ["serde"] }
+# No `serde` feature on purpose: see src/rfc3339.rs.
+time = { version = "0.3", features = ["formatting", "parsing"] }
 semver = "1"
 sha2 = "0.11.0"
 hex = "0.4.3"
@@ -20,3 +21,6 @@ futures-core = "0.3"
 # added, just a direct edge to a crate that's already pinned by the workspace. Used only for
 # RFC 3986 URL-shape validation (scheme + parseability) at aggregate-definition time; no I/O.
 url = "2"
+
+[dev-dependencies]
+time = { version = "0.3", features = ["macros"] }

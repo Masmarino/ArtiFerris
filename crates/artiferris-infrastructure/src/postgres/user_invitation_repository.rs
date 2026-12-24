@@ -32,11 +32,11 @@ pub(crate) async fn upsert_invitation<'e>(executor: impl sqlx::PgExecutor<'e>, i
 
 #[async_trait]
 impl UserInvitationPort for PostgresUserInvitationRepository {
-    async fn invitation_expiries(&self, user_ids: &[Uuid]) -> Result<std::collections::HashMap<Uuid, chrono::DateTime<chrono::Utc>>, DomainError> {
+    async fn invitation_expiries(&self, user_ids: &[Uuid]) -> Result<std::collections::HashMap<Uuid, time::OffsetDateTime>, DomainError> {
         if user_ids.is_empty() {
             return Ok(std::collections::HashMap::new());
         }
-        let rows: Vec<(Uuid, chrono::DateTime<chrono::Utc>)> =
+        let rows: Vec<(Uuid, time::OffsetDateTime)> =
             sqlx::query_as("SELECT user_id, expires_at FROM user_invitations WHERE user_id = ANY($1)").bind(user_ids).fetch_all(&self.pool).await.infra_err()?;
         Ok(rows.into_iter().collect())
     }
@@ -109,8 +109,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: Some("invitee@example.com".to_string()),
         };
         users.insert(&user).await.unwrap();
@@ -118,7 +118,7 @@ mod tests {
     }
 
     fn sample(user_id: Uuid) -> UserInvitation {
-        UserInvitation { user_id, token_hash: "hash-a".to_string(), expires_at: chrono::Utc::now() + chrono::Duration::hours(24) }
+        UserInvitation { user_id, token_hash: "hash-a".to_string(), expires_at: time::OffsetDateTime::now_utc() + time::Duration::hours(24) }
     }
 
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
@@ -141,7 +141,7 @@ mod tests {
         let expiries = repo.invitation_expiries(&[invited, Uuid::new_v4()]).await.unwrap();
 
         assert_eq!(expiries.len(), 1);
-        assert_eq!(expiries[&invited].timestamp(), invitation.expires_at.timestamp());
+        assert_eq!(expiries[&invited].unix_timestamp(), invitation.expires_at.unix_timestamp());
         assert!(repo.invitation_expiries(&[]).await.unwrap().is_empty());
     }
 
@@ -208,7 +208,7 @@ mod tests {
     async fn an_expired_invitation_cannot_be_redeemed(pool: sqlx::PgPool) {
         let user_id = seed_user(&pool).await;
         let repo = PostgresUserInvitationRepository::new(pool);
-        repo.upsert(&UserInvitation { expires_at: chrono::Utc::now() - chrono::Duration::hours(1), ..sample(user_id) }, None).await.unwrap();
+        repo.upsert(&UserInvitation { expires_at: time::OffsetDateTime::now_utc() - time::Duration::hours(1), ..sample(user_id) }, None).await.unwrap();
 
         assert_eq!(repo.redeem("hash-a").await.unwrap(), None);
     }

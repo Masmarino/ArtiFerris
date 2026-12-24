@@ -4,7 +4,7 @@ use axum::extract::rejection::ExtensionRejection;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_application::use_cases::npm_audit::AuditRequest;
 use artiferris_domain::npm_package::{NpmPackageName, NpmVersion};
 use artiferris_domain::permission::Role;
@@ -22,7 +22,8 @@ use super::{load_repository, repository_access_error, require_anonymous_budget, 
 #[derive(Serialize)]
 struct NpmVersionDetailResponse {
     version: String,
-    published_at: DateTime<Utc>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+    published_at: OffsetDateTime,
     size_bytes: i64,
     deprecated: bool,
     deprecated_message: Option<String>,
@@ -186,7 +187,9 @@ struct DependencyAuditFindingResponse {
 
 #[derive(Serialize)]
 pub(super) struct DependencyAuditResultResponse {
-    scanned_at: DateTime<Utc>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+
+    scanned_at: OffsetDateTime,
     packages_scanned: i32,
     truncated: bool,
     findings: Vec<DependencyAuditFindingResponse>,
@@ -288,8 +291,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repo_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            updated_at: time::OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -306,7 +309,7 @@ mod tests {
             deprecated: false,
             deprecated_message: None,
             published_by: None,
-            published_at: chrono::Utc::now(),
+            published_at: time::OffsetDateTime::now_utc(),
             origin: NpmPackageOrigin::Local,
         };
         state.npm_packages.insert_version(&version).await.unwrap();
@@ -315,7 +318,7 @@ mod tests {
             .save(&DependencyAuditResult {
                 id: Uuid::new_v4(),
                 npm_package_version_id: version.id,
-                scanned_at: chrono::Utc::now(),
+                scanned_at: time::OffsetDateTime::now_utc(),
                 packages_scanned: 1,
                 truncated: false,
                 findings: vec![DependencyAuditFinding {
@@ -364,8 +367,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repo_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            updated_at: time::OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -384,7 +387,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: chrono::Utc::now(),
+                published_at: time::OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -421,7 +424,7 @@ mod tests {
     async fn publish(state: &AppState, repo_id: Uuid, name: &str) {
         use artiferris_domain::npm_package::{NpmPackage, NpmPackageOrigin, NpmPackageVersion};
 
-        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repo_id, name: NpmPackageName::parse(name).unwrap(), created_at: chrono::Utc::now(), updated_at: chrono::Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repo_id, name: NpmPackageName::parse(name).unwrap(), created_at: time::OffsetDateTime::now_utc(), updated_at: time::OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         state.npm_packages.create_package(&package).await.unwrap();
         state
             .npm_packages
@@ -437,7 +440,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: chrono::Utc::now(),
+                published_at: time::OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -549,8 +552,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repo_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            updated_at: time::OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -570,7 +573,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: chrono::Utc::now(),
+                published_at: time::OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -613,8 +616,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repo_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            updated_at: time::OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -633,7 +636,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: chrono::Utc::now(),
+                published_at: time::OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -676,8 +679,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repo_id,
             name: NpmPackageName::parse("minimist").unwrap(),
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            updated_at: time::OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -696,7 +699,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: chrono::Utc::now(),
+                published_at: time::OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -735,8 +738,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repo_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            updated_at: time::OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -758,7 +761,7 @@ mod tests {
                     deprecated: false,
                     deprecated_message: None,
                     published_by: None,
-                    published_at: chrono::Utc::now(),
+                    published_at: time::OffsetDateTime::now_utc(),
                     origin: NpmPackageOrigin::Local,
                 })
                 .await
@@ -797,8 +800,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repo_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            updated_at: time::OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -818,7 +821,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: chrono::Utc::now(),
+                published_at: time::OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -858,8 +861,8 @@ mod tests {
                 id: Uuid::new_v4(),
                 package_repository_id: repo_id,
                 name: NpmPackageName::parse("left-pad").unwrap(),
-                created_at: chrono::Utc::now(),
-                updated_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
+                updated_at: time::OffsetDateTime::now_utc(),
                 metadata_fetched_at: None,
                 cached_metadata: None,
             })
@@ -905,8 +908,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repo_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            updated_at: time::OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -926,7 +929,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: chrono::Utc::now(),
+                published_at: time::OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -988,7 +991,7 @@ mod tests {
         let admin_id = state.create_user.execute(acme_id, "acme-admin", "sup3r-s3cret!", false).await.unwrap();
         let repo_id = state.create_repository.execute(acme_id, "npm-repo", RepositoryFormat::Npm, RepositoryType::Hosted, None, None, None, admin_id).await.unwrap();
         state.set_repository_visibility.execute(repo_id, true, admin_id).await.unwrap();
-        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repo_id, name: NpmPackageName::parse("widget").unwrap(), created_at: chrono::Utc::now(), updated_at: chrono::Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repo_id, name: NpmPackageName::parse("widget").unwrap(), created_at: time::OffsetDateTime::now_utc(), updated_at: time::OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         state.npm_packages.create_package(&package).await.unwrap();
         state
             .npm_packages
@@ -1004,7 +1007,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: chrono::Utc::now(),
+                published_at: time::OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -1073,7 +1076,7 @@ mod tests {
         let repo_id = public_npm_package(&state, serde_json::json!({})).await;
         state
             .download_stats
-            .add_batch(&[DownloadCount { day: chrono::Utc::now().date_naive(), repository_id: repo_id, format: RepositoryFormat::Npm, name: "widget".to_string(), downloads: 7 }])
+            .add_batch(&[DownloadCount { day: time::OffsetDateTime::now_utc().date(), repository_id: repo_id, format: RepositoryFormat::Npm, name: "widget".to_string(), downloads: 7 }])
             .await
             .unwrap();
 

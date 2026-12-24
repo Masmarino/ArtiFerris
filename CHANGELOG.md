@@ -16,6 +16,8 @@ versions suivent [SemVer](https://semver.org/lang/fr/). Chaque section sert de t
   en 6.0, la seule version qu'Angular 22 accepte.
 - **Images** : Alpine 3.25, Node 26.15.1, Go 1.27.5, PostgreSQL 18.7 et **Trivy 0.77.0**. L'image du site garde Alpine 3.24
   pour nginx, qui n'a pas encore de version 3.25. PostgreSQL 19 demande une migration des données : il n'est pas concerné.
+- **`chrono`, qui n'est plus maintenu (RUSTSEC-2026-0543), laisse la place à `time`** (#249) dans tout le code. Les dates de
+  l'API, des exports et de la base ne changent pas. `chrono` reste une dépendance indirecte, par `openidconnect` et `oauth2`.
 
 ### Sécurité
 

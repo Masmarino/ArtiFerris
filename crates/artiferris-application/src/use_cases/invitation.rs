@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use chrono::{Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use artiferris_domain::audit::{AdminAuditEvent, AdminAuditRecord, AuditRecord};
 use artiferris_domain::email::EmailPort;
 use artiferris_domain::error::DomainError;
@@ -158,8 +158,8 @@ impl InviteUserUseCase {
             is_super_admin,
             is_organization_admin,
             organization_id,
-            created_at: Utc::now(),
-            tokens_valid_after: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            tokens_valid_after: OffsetDateTime::now_utc(),
             email: Some(email.to_string()),
         };
         // Not verified yet: nobody has proven the address until the invitation is redeemed.
@@ -170,7 +170,7 @@ impl InviteUserUseCase {
             event: AdminAuditEvent::UserInvited { user_id: user.id, organization_id, email: email.to_string(), is_organization_admin, is_super_admin },
             actor_id: Some(actor_id),
         };
-        let invitation = UserInvitation { user_id: user.id, token_hash: hash_invitation_token(&token), expires_at: Utc::now() + Duration::hours(INVITATION_TTL_HOURS) };
+        let invitation = UserInvitation { user_id: user.id, token_hash: hash_invitation_token(&token), expires_at: OffsetDateTime::now_utc() + Duration::hours(INVITATION_TTL_HOURS) };
         if let Err(e) = self.invitations.upsert(&invitation, Some(&audit)).await {
             if let Err(cleanup) = self.users.delete(user.id).await {
                 tracing::error!("failed to remove user {} after its invitation could not be stored: {cleanup}", user.id);
@@ -237,7 +237,7 @@ impl ResendInvitationUseCase {
 
         let token = generate_invitation_token();
         let audit = AdminAuditRecord { event: AdminAuditEvent::InvitationResent { user_id, organization_id: user.organization_id }, actor_id: Some(actor_id) };
-        self.invitations.upsert(&UserInvitation { user_id, token_hash: hash_invitation_token(&token), expires_at: Utc::now() + Duration::hours(INVITATION_TTL_HOURS) }, Some(&audit)).await?;
+        self.invitations.upsert(&UserInvitation { user_id, token_hash: hash_invitation_token(&token), expires_at: OffsetDateTime::now_utc() + Duration::hours(INVITATION_TTL_HOURS) }, Some(&audit)).await?;
 
         // The user's own organization, not whatever the acting admin resolved against.
         let organization = require_organization(self.organizations.as_ref(), user.organization_id).await?;
@@ -265,7 +265,7 @@ impl ActivateAccountUseCase {
     /// that was activated.
     pub async fn execute(&self, token: &str, username: &str, new_password: &str) -> Result<Uuid, ApplicationError> {
         let invitation = self.invitations.find_by_token_hash(&hash_invitation_token(token)).await?.ok_or(ApplicationError::InvitationNotFound)?;
-        if invitation.expires_at < Utc::now() {
+        if invitation.expires_at < OffsetDateTime::now_utc() {
             return Err(ApplicationError::InvitationExpired);
         }
         let username = Username::parse_new(username)?;
@@ -472,7 +472,7 @@ mod tests {
         }
         async fn redeem(&self, token_hash: &str) -> Result<Option<UserInvitation>, DomainError> {
             let mut by_user = self.by_user.lock().unwrap();
-            let Some(user_id) = by_user.values().find(|i| i.token_hash == token_hash && i.expires_at > Utc::now()).map(|i| i.user_id) else {
+            let Some(user_id) = by_user.values().find(|i| i.token_hash == token_hash && i.expires_at > OffsetDateTime::now_utc()).map(|i| i.user_id) else {
                 return Ok(None);
             };
             Ok(by_user.remove(&user_id))
@@ -554,7 +554,7 @@ mod tests {
         let organizations = Arc::new(FakeOrganizations::new());
         let organization_id = Uuid::new_v4();
         organizations
-            .create(&Organization { id: organization_id, slug: OrganizationSlug::parse("public").unwrap(), display_name: "Public".to_string(), is_public: true, is_personal: false, created_at: Utc::now() })
+            .create(&Organization { id: organization_id, slug: OrganizationSlug::parse("public").unwrap(), display_name: "Public".to_string(), is_public: true, is_personal: false, created_at: OffsetDateTime::now_utc() })
             .await
             .unwrap();
         (Arc::new(FakeUsers::new()), Arc::new(FakeInvitations::new()), Arc::new(FakeHasher), Arc::new(FakeEmail::new()), organizations, organization_id)
@@ -641,7 +641,7 @@ mod tests {
         let (users, invitations, hasher, email, organizations, organization_id) = setup().await;
         let use_case = InviteUserUseCase::new(users.clone(), users.clone(), invitations, hasher, email, organizations.clone(), TEST_BASE_DOMAIN.to_string());
         let other_organization_id = Uuid::new_v4();
-        organizations.create(&Organization { id: other_organization_id, slug: OrganizationSlug::parse("acme").unwrap(), display_name: "Acme".to_string(), is_public: false, is_personal: false, created_at: Utc::now() }).await.unwrap();
+        organizations.create(&Organization { id: other_organization_id, slug: OrganizationSlug::parse("acme").unwrap(), display_name: "Acme".to_string(), is_public: false, is_personal: false, created_at: OffsetDateTime::now_utc() }).await.unwrap();
         let first = use_case.execute(other_organization_id, false, "florian@example.com", false, Uuid::new_v4()).await.unwrap().user_id;
         users.mark_email_verified(first).await.unwrap();
 
@@ -653,7 +653,7 @@ mod tests {
         let (users, invitations, hasher, email, organizations, _default_organization_id) = setup().await;
         let organization_id = Uuid::new_v4();
         organizations
-            .create(&Organization { id: organization_id, slug: OrganizationSlug::parse("acme").unwrap(), display_name: "Acme".to_string(), is_public: false, is_personal: false, created_at: Utc::now() })
+            .create(&Organization { id: organization_id, slug: OrganizationSlug::parse("acme").unwrap(), display_name: "Acme".to_string(), is_public: false, is_personal: false, created_at: OffsetDateTime::now_utc() })
             .await
             .unwrap();
         let use_case = InviteUserUseCase::new(users.clone(), users.clone(), invitations, hasher, email, organizations, TEST_BASE_DOMAIN.to_string());
@@ -669,7 +669,7 @@ mod tests {
         let (users, invitations, hasher, email, organizations, _default_organization_id) = setup().await;
         let organization_id = Uuid::new_v4();
         organizations
-            .create(&Organization { id: organization_id, slug: OrganizationSlug::parse("acme").unwrap(), display_name: "Acme".to_string(), is_public: false, is_personal: false, created_at: Utc::now() })
+            .create(&Organization { id: organization_id, slug: OrganizationSlug::parse("acme").unwrap(), display_name: "Acme".to_string(), is_public: false, is_personal: false, created_at: OffsetDateTime::now_utc() })
             .await
             .unwrap();
         let use_case = InviteUserUseCase::new(users.clone(), users, invitations, hasher, email.clone(), organizations, TEST_BASE_DOMAIN.to_string());
@@ -846,13 +846,13 @@ mod tests {
                 is_super_admin: false,
                 is_organization_admin: false,
                 organization_id,
-                created_at: Utc::now(),
-                tokens_valid_after: Utc::now(),
+                created_at: OffsetDateTime::now_utc(),
+                tokens_valid_after: OffsetDateTime::now_utc(),
                 email: Some("florian@example.com".to_string()),
             })
             .await
             .unwrap();
-        invitations.upsert(&UserInvitation { user_id, token_hash: hash_invitation_token("raw-token"), expires_at: Utc::now() - Duration::hours(1) }, None).await.unwrap();
+        invitations.upsert(&UserInvitation { user_id, token_hash: hash_invitation_token("raw-token"), expires_at: OffsetDateTime::now_utc() - Duration::hours(1) }, None).await.unwrap();
 
         let activate = ActivateAccountUseCase::new(users.clone(), users, invitations, hasher);
         let err = activate.execute("raw-token", "florian", "new-s3cret!").await.unwrap_err();
@@ -915,7 +915,7 @@ mod tests {
         let (users, invitations, hasher, email, organizations, _default_organization_id) = setup().await;
         let organization_id = Uuid::new_v4();
         organizations
-            .create(&Organization { id: organization_id, slug: OrganizationSlug::parse("acme").unwrap(), display_name: "Acme".to_string(), is_public: false, is_personal: false, created_at: Utc::now() })
+            .create(&Organization { id: organization_id, slug: OrganizationSlug::parse("acme").unwrap(), display_name: "Acme".to_string(), is_public: false, is_personal: false, created_at: OffsetDateTime::now_utc() })
             .await
             .unwrap();
         let invite = InviteUserUseCase::new(users.clone(), users.clone(), invitations.clone(), hasher, email.clone(), organizations.clone(), TEST_BASE_DOMAIN.to_string());
@@ -939,7 +939,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: Utc::now(),
+                created_at: OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -956,7 +956,7 @@ mod tests {
     }
 
     fn organization(slug: &str, is_public: bool) -> Organization {
-        Organization { id: Uuid::new_v4(), slug: OrganizationSlug::parse(slug).unwrap(), display_name: slug.to_string(), is_public, is_personal: false, created_at: Utc::now() }
+        Organization { id: Uuid::new_v4(), slug: OrganizationSlug::parse(slug).unwrap(), display_name: slug.to_string(), is_public, is_personal: false, created_at: OffsetDateTime::now_utc() }
     }
 
     #[test]

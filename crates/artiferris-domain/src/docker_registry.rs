@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use futures_core::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -144,7 +144,7 @@ pub struct DockerManifest {
     pub media_type: DockerMediaType,
     /// Exact bytes as received, never reserialized: a client re-verifies `digest` against them.
     pub body: Vec<u8>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone)]
@@ -153,7 +153,7 @@ pub struct DockerTag {
     pub image_name: DockerImageName,
     pub tag: String,
     pub manifest_id: Uuid,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: OffsetDateTime,
 }
 
 #[async_trait]
@@ -197,7 +197,7 @@ pub trait DockerBlobStorePort: Send + Sync {
     /// Recomputes `reference_count` from the manifests for blobs older than `older_than`, drops older link rows no
     /// hosted manifest references, then deletes blobs nothing references, files included. Newer ones may still await
     /// their manifest. Also removes half-written files.
-    async fn sweep_unreferenced_blobs(&self, older_than: DateTime<Utc>) -> Result<BlobSweepReport, DomainError>;
+    async fn sweep_unreferenced_blobs(&self, older_than: OffsetDateTime) -> Result<BlobSweepReport, DomainError>;
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -214,8 +214,8 @@ pub struct DockerUploadSession {
     pub package_repository_id: Uuid,
     pub staging_path: String,
     pub bytes_received: i64,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
+    pub expires_at: OffsetDateTime,
 }
 
 #[async_trait]
@@ -293,18 +293,18 @@ pub trait DockerManifestRepositoryPort: Send + Sync {
     /// Distinct digests tagged anywhere on this image, in one query.
     async fn list_distinct_digests_for_image(&self, repository_id: Uuid, image_name: &DockerImageName) -> Result<Vec<Digest>, DomainError>;
     /// The `limit` most recently updated tags of the image, each joined to its manifest's digest/media type/created_at, in one query.
-    async fn list_tag_manifest_summaries(&self, repository_id: Uuid, image_name: &DockerImageName, limit: i64) -> Result<Vec<(String, Digest, DockerMediaType, DateTime<Utc>)>, DomainError>;
+    async fn list_tag_manifest_summaries(&self, repository_id: Uuid, image_name: &DockerImageName, limit: i64) -> Result<Vec<(String, Digest, DockerMediaType, OffsetDateTime)>, DomainError>;
     /// The body of each of these manifests of the image, one query. Bodies over `max_bytes` are left out.
     async fn list_tagged_manifest_bodies(&self, repository_id: Uuid, image_name: &DockerImageName, digests: &[String], max_bytes: i64) -> Result<Vec<(Digest, Vec<u8>)>, DomainError>;
     /// Every image's tag/manifest summaries in one repository, in one query.
-    async fn list_repository_tag_manifest_summaries(&self, repository_id: Uuid) -> Result<Vec<(DockerImageName, String, Digest, DockerMediaType, DateTime<Utc>)>, DomainError>;
+    async fn list_repository_tag_manifest_summaries(&self, repository_id: Uuid) -> Result<Vec<(DockerImageName, String, Digest, DockerMediaType, OffsetDateTime)>, DomainError>;
     /// Every tag with when the tag itself was last set: retention's order, since re-tagging an old digest keeps its own timestamp.
-    async fn list_repository_tag_updates(&self, repository_id: Uuid) -> Result<Vec<(DockerImageName, String, Digest, DateTime<Utc>)>, DomainError>;
+    async fn list_repository_tag_updates(&self, repository_id: Uuid) -> Result<Vec<(DockerImageName, String, Digest, OffsetDateTime)>, DomainError>;
     /// Manifests that no tag points at and no manifest list of the same image names as a member, and that have been that way since
     /// before `untagged_before`: from when their last tag moved away, or from their push if they never had one.
-    async fn list_untagged_manifests(&self, repository_id: Uuid, untagged_before: DateTime<Utc>) -> Result<Vec<(DockerImageName, Digest)>, DomainError>;
+    async fn list_untagged_manifests(&self, repository_id: Uuid, untagged_before: OffsetDateTime) -> Result<Vec<(DockerImageName, Digest)>, DomainError>;
     /// `delete_manifest`, but only while the manifest is still untagged, unlisted and has been for longer than `untagged_before`. Returns whether it deleted.
-    async fn delete_untagged_manifest(&self, repository_id: Uuid, image_name: &DockerImageName, digest: &Digest, untagged_before: DateTime<Utc>) -> Result<bool, DomainError>;
+    async fn delete_untagged_manifest(&self, repository_id: Uuid, image_name: &DockerImageName, digest: &Digest, untagged_before: OffsetDateTime) -> Result<bool, DomainError>;
     /// Whether `digest` is referenced by a manifest actually stored in `repository_id` — blob storage is globally deduped, but reads must still be scoped per repository.
     async fn blob_is_reachable(&self, repository_id: Uuid, digest: &Digest) -> Result<bool, DomainError>;
 }
@@ -352,7 +352,7 @@ pub struct DockerAccessClaims {
     pub granted_scope: Option<DockerGrantedScope>,
     /// When the token was minted (second granularity, from the JWT `iat`): compare it against a user's
     /// `tokens_valid_after` truncated the same way.
-    pub issued_at: DateTime<Utc>,
+    pub issued_at: OffsetDateTime,
     /// The API token this one was exchanged for; `None` for a token the server minted for itself.
     pub api_token_id: Option<Uuid>,
 }

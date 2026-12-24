@@ -5,7 +5,7 @@ use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_application::use_cases::list_readable_repositories::ReadableRepositoriesCaller;
 use artiferris_application::use_cases::list_repository_packages::{RepositoryPackageTree, RepositoryPackagesPage, VulnerabilitySummary, MAX_PACKAGES_PER_PAGE};
 use artiferris_application::use_cases::seo::repository_path;
@@ -749,7 +749,8 @@ struct NpmPackageTreeResponse {
 #[derive(Serialize)]
 struct NpmPackageVersionResponse {
     version: String,
-    published_at: DateTime<Utc>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+    published_at: OffsetDateTime,
     size_bytes: i64,
     deprecated: bool,
 }
@@ -2249,8 +2250,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repo_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            updated_at: time::OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -2269,7 +2270,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: chrono::Utc::now(),
+                published_at: time::OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -2316,7 +2317,7 @@ mod tests {
             digest: Digest::of(b"{}"),
             media_type: DockerMediaType::DockerV2Manifest,
             body: b"{}".to_vec(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         };
         state.docker_manifests.insert_manifest(&manifest, &[]).await.unwrap();
         state.docker_manifests.set_tag(repo_id, &image_name, "latest", manifest.id).await.unwrap();
@@ -3396,7 +3397,7 @@ mod tests {
         let state = AppState::build(pool, &test_config());
         let (repo, _) = organization_repository(&state, "acme", "libs", true).await;
         for name in ["c", "a", "b"] {
-            let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repo, name: NpmPackageName::parse(name).unwrap(), created_at: chrono::Utc::now(), updated_at: chrono::Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+            let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repo, name: NpmPackageName::parse(name).unwrap(), created_at: time::OffsetDateTime::now_utc(), updated_at: time::OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
             state.npm_packages.create_package(&package).await.unwrap();
         }
         let app = build_router(state);

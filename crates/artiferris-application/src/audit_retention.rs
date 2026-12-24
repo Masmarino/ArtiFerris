@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
 use artiferris_domain::audit::AuditRetentionPort;
-use chrono::{Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use rand::RngExt;
 
 use crate::error::ApplicationError;
@@ -63,7 +63,7 @@ impl PruneAuditEventsUseCase {
         let Some(days) = self.retention_days else {
             return Ok(0);
         };
-        let cutoff = Utc::now() - Duration::days(days);
+        let cutoff = OffsetDateTime::now_utc() - Duration::days(days);
         let mut total = 0;
         loop {
             let removed = self.store.delete_audit_events_before(cutoff, BATCH_SIZE).await?;
@@ -81,18 +81,18 @@ mod tests {
 
     use artiferris_domain::error::EventStoreError;
     use async_trait::async_trait;
-    use chrono::DateTime;
+    use time::OffsetDateTime;
 
     use super::*;
 
     struct Store {
         remaining: Mutex<u64>,
-        calls: Mutex<Vec<(DateTime<Utc>, i64)>>,
+        calls: Mutex<Vec<(OffsetDateTime, i64)>>,
     }
 
     #[async_trait]
     impl AuditRetentionPort for Store {
-        async fn delete_audit_events_before(&self, cutoff: DateTime<Utc>, limit: i64) -> Result<u64, EventStoreError> {
+        async fn delete_audit_events_before(&self, cutoff: OffsetDateTime, limit: i64) -> Result<u64, EventStoreError> {
             self.calls.lock().unwrap().push((cutoff, limit));
             let mut remaining = self.remaining.lock().unwrap();
             let removed = (*remaining).min(limit as u64);
@@ -168,8 +168,8 @@ mod tests {
         assert_eq!(removed, 12_000);
         let calls = store.calls.lock().unwrap();
         assert_eq!(calls.len(), 3);
-        let expected = Utc::now() - Duration::days(365);
-        assert!((calls[0].0 - expected).num_seconds().abs() < 5);
+        let expected = OffsetDateTime::now_utc() - Duration::days(365);
+        assert!((calls[0].0 - expected).whole_seconds().abs() < 5);
     }
 
     #[tokio::test]

@@ -60,7 +60,7 @@ impl WebauthnCredentialPort for PostgresWebauthnCredentialRepository {
         Ok(())
     }
 
-    async fn mark_used(&self, id: Uuid, at: chrono::DateTime<chrono::Utc>) -> Result<(), DomainError> {
+    async fn mark_used(&self, id: Uuid, at: time::OffsetDateTime) -> Result<(), DomainError> {
         sqlx::query!("UPDATE webauthn_credentials SET last_used_at = $1 WHERE id = $2", at, id)
             .execute(&self.pool)
             .await
@@ -107,8 +107,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: None,
         };
         users.insert(&user).await.unwrap();
@@ -116,7 +116,7 @@ mod tests {
     }
 
     fn sample(user_id: Uuid) -> WebauthnCredential {
-        WebauthnCredential { id: Uuid::new_v4(), user_id, name: "MacBook".to_string(), passkey_data: b"opaque-passkey-bytes".to_vec(), created_at: chrono::Utc::now(), last_used_at: None }
+        WebauthnCredential { id: Uuid::new_v4(), user_id, name: "MacBook".to_string(), passkey_data: b"opaque-passkey-bytes".to_vec(), created_at: time::OffsetDateTime::now_utc(), last_used_at: None }
     }
 
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
@@ -133,7 +133,7 @@ mod tests {
             WebauthnCredential { created_at: found.created_at, ..credential.clone() },
             found
         );
-        assert_eq!(found.created_at.timestamp_micros(), credential.created_at.timestamp_micros());
+        assert_eq!(found.created_at.unix_timestamp_nanos() / 1_000, credential.created_at.unix_timestamp_nanos() / 1_000);
     }
 
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
@@ -159,11 +159,11 @@ mod tests {
         repo.insert(&credential, None).await.unwrap();
         assert_eq!(repo.list_for_user(user_id).await.unwrap()[0].last_used_at, None);
 
-        let at = chrono::Utc::now();
+        let at = time::OffsetDateTime::now_utc();
         repo.mark_used(credential.id, at).await.unwrap();
 
         let used = repo.list_for_user(user_id).await.unwrap()[0].last_used_at.unwrap();
-        assert_eq!(used.timestamp_micros(), at.timestamp_micros());
+        assert_eq!(used.unix_timestamp_nanos() / 1_000, at.unix_timestamp_nanos() / 1_000);
     }
 
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]

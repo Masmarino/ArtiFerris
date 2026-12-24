@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::error::DomainError;
 use crate::error_ext::InfraErr;
 use artiferris_domain::npm_package::{
@@ -90,9 +90,9 @@ struct PackageRow {
     id: Uuid,
     package_repository_id: Uuid,
     name: String,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
-    metadata_fetched_at: Option<DateTime<Utc>>,
+    created_at: OffsetDateTime,
+    updated_at: OffsetDateTime,
+    metadata_fetched_at: Option<OffsetDateTime>,
     cached_metadata: Option<serde_json::Value>,
 }
 
@@ -115,8 +115,8 @@ struct SearchRow {
     id: Uuid,
     package_repository_id: Uuid,
     name: String,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    created_at: OffsetDateTime,
+    updated_at: OffsetDateTime,
 }
 
 impl SearchRow {
@@ -142,7 +142,7 @@ struct VersionSummaryRow {
     tarball_size_bytes: i64,
     deprecated: bool,
     deprecated_message: Option<String>,
-    published_at: DateTime<Utc>,
+    published_at: OffsetDateTime,
 }
 
 impl VersionSummaryRow {
@@ -172,7 +172,7 @@ struct VersionRow {
     deprecated: bool,
     deprecated_message: Option<String>,
     published_by: Option<Uuid>,
-    published_at: DateTime<Utc>,
+    published_at: OffsetDateTime,
     origin: String,
 }
 
@@ -259,7 +259,7 @@ impl NpmPackageRepositoryPort for PostgresNpmPackageRepository {
         Ok(existing)
     }
 
-    async fn touch_metadata_fetched_at(&self, npm_package_id: Uuid, fetched_at: DateTime<Utc>) -> Result<(), DomainError> {
+    async fn touch_metadata_fetched_at(&self, npm_package_id: Uuid, fetched_at: OffsetDateTime) -> Result<(), DomainError> {
         sqlx::query!("UPDATE npm_packages SET metadata_fetched_at = $2, updated_at = now() WHERE id = $1", npm_package_id, fetched_at)
             .execute(&self.pool)
             .await
@@ -614,8 +614,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: NpmPackageName::parse(name).unwrap(),
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            updated_at: time::OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         }
@@ -652,7 +652,7 @@ mod tests {
             id: Uuid::new_v4(), npm_package_id: package.id, version: NpmVersion::parse("1.0.0").unwrap(),
             manifest: serde_json::json!({"name": "left-pad"}), shasum: "abc".into(), integrity: "sha512-xyz".into(),
             tarball_storage_key: "left-pad/-/left-pad-1.0.0.tgz".into(), tarball_size_bytes: 42,
-            deprecated: false, deprecated_message: None, published_by: None, published_at: chrono::Utc::now(),
+            deprecated: false, deprecated_message: None, published_by: None, published_at: time::OffsetDateTime::now_utc(),
             origin: NpmPackageOrigin::Local,
         };
         repo.insert_version(&version).await.unwrap();
@@ -689,7 +689,7 @@ mod tests {
             id: Uuid::new_v4(), npm_package_id, version: NpmVersion::parse(version).unwrap(),
             manifest: serde_json::json!({}), shasum: "abc".into(), integrity: "sha512-xyz".into(),
             tarball_storage_key: format!("pkg/-/pkg-{version}.tgz"), tarball_size_bytes: 1,
-            deprecated: false, deprecated_message: None, published_by: None, published_at: chrono::Utc::now(),
+            deprecated: false, deprecated_message: None, published_by: None, published_at: time::OffsetDateTime::now_utc(),
             origin: NpmPackageOrigin::Local,
         }
     }
@@ -725,10 +725,10 @@ mod tests {
         let small = sample_package(repository_id, "small");
         repo.create_package(&big).await.unwrap();
         repo.create_package(&small).await.unwrap();
-        let start = chrono::Utc::now() - chrono::Duration::days(1);
+        let start = time::OffsetDateTime::now_utc() - time::Duration::days(1);
         for i in 0..300 {
             let mut version = sample_version(big.id, &format!("1.0.{i}"));
-            version.published_at = start + chrono::Duration::seconds(i);
+            version.published_at = start + time::Duration::seconds(i);
             repo.insert_version(&version).await.unwrap();
         }
         repo.insert_version(&sample_version(small.id, "1.0.0")).await.unwrap();
@@ -837,12 +837,12 @@ mod tests {
         let package = sample_package(repository_id, "left-pad");
         repo.create_package(&package).await.unwrap();
 
-        let fetched_at = chrono::Utc::now();
+        let fetched_at = time::OffsetDateTime::now_utc();
         repo.touch_metadata_fetched_at(package.id, fetched_at).await.unwrap();
         let found = repo.find_package(repository_id, &package.name).await.unwrap().unwrap();
         assert_eq!(
-            found.metadata_fetched_at.unwrap().timestamp_millis(),
-            fetched_at.timestamp_millis()
+            found.metadata_fetched_at.unwrap().unix_timestamp_nanos() / 1_000_000,
+            fetched_at.unix_timestamp_nanos() / 1_000_000
         );
 
         let metadata = serde_json::json!({"dist-tags": {"latest": "1.0.0"}});
@@ -863,7 +863,7 @@ mod tests {
             id: Uuid::new_v4(), npm_package_id: package.id, version: NpmVersion::parse("1.0.0").unwrap(),
             manifest: serde_json::json!({"name": "left-pad"}), shasum: "abc".into(), integrity: "sha512-xyz".into(),
             tarball_storage_key: "left-pad/-/left-pad-1.0.0.tgz".into(), tarball_size_bytes: 42,
-            deprecated: false, deprecated_message: None, published_by: None, published_at: chrono::Utc::now(),
+            deprecated: false, deprecated_message: None, published_by: None, published_at: time::OffsetDateTime::now_utc(),
             origin: NpmPackageOrigin::Local,
         };
         repo.insert_version(&version).await.unwrap();

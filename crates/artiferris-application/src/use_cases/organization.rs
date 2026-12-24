@@ -30,7 +30,7 @@ impl CreateOrganizationUseCase {
             return Err(ApplicationError::OrganizationSlugTaken);
         }
         let id = Uuid::new_v4();
-        let org = Organization { id, slug, display_name: display_name.to_string(), is_personal: false, is_public: false, created_at: chrono::Utc::now() };
+        let org = Organization { id, slug, display_name: display_name.to_string(), is_personal: false, is_public: false, created_at: time::OffsetDateTime::now_utc() };
         self.organizations.create(&org).await?;
         Ok(id)
     }

@@ -81,7 +81,7 @@ impl GetManifestUseCase {
             // Trust the remote's Content-Type, or a manifest list gets misread as a single image.
             media_type: artiferris_domain::docker_registry::DockerMediaType::parse(&content_type).unwrap_or(artiferris_domain::docker_registry::DockerMediaType::DockerV2Manifest),
             body: bytes.clone(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         }))
     }
 }
@@ -105,7 +105,7 @@ mod tests {
             digest: Digest::of(b"manifest-bytes"),
             media_type: DockerMediaType::DockerV2Manifest,
             body: b"{}".to_vec(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         };
         manifests.insert_manifest(&manifest, &[]).await.unwrap();
         manifests.set_tag(repository_id, &name, "latest", manifest.id).await.unwrap();

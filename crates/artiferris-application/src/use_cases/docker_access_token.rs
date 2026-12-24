@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use chrono::Utc;
+use time::OffsetDateTime;
 use artiferris_domain::api_token::ApiTokenRepositoryPort;
 use artiferris_domain::docker_registry::{DockerGrantedScope, DockerScopeRequest, DockerTokenIssuerPort};
 use artiferris_domain::package_repository::{PackageRepositoryQueryPort, PackageRepositorySummary};
@@ -45,7 +45,7 @@ impl IssueDockerAccessTokenUseCase {
         if token.created_at < user.tokens_valid_after {
             return Err(ApplicationError::InactiveApiToken);
         }
-        let _ = self.api_tokens.touch_last_used_at(token.id, Utc::now()).await;
+        let _ = self.api_tokens.touch_last_used_at(token.id, OffsetDateTime::now_utc()).await;
 
         let granted_scope = match scope.and_then(DockerScopeRequest::parse) {
             None => None,
@@ -149,7 +149,7 @@ mod tests {
         async fn find_by_hash(&self, token_hash: &str) -> Result<Option<ApiToken>, DomainError> {
             Ok(self.0.lock().unwrap().get(token_hash).cloned())
         }
-        async fn touch_last_used_at(&self, _id: Uuid, _used_at: chrono::DateTime<chrono::Utc>) -> Result<(), DomainError> { Ok(()) }
+        async fn touch_last_used_at(&self, _id: Uuid, _used_at: time::OffsetDateTime) -> Result<(), DomainError> { Ok(()) }
         async fn revoke(&self, _id: Uuid, _user_id: Uuid) -> Result<bool, DomainError> { Ok(true) }
         async fn revoke_any(&self, _id: Uuid, _audit: Option<&artiferris_domain::audit::SecurityAuditRecord>) -> Result<(), DomainError> { Ok(()) }
     }
@@ -249,7 +249,7 @@ mod tests {
             user_id,
             token_hash: hash_api_token("plaintext-token"),
             label: "ci".into(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
             last_used_at: None,
             revoked_at: None,
             expires_at: None,
@@ -259,7 +259,7 @@ mod tests {
     const ORG_ID: Uuid = Uuid::from_u128(1);
 
     fn regular_user(id: Uuid) -> User {
-        User { id, username: Username::parse("alice").unwrap(), password_hash: "irrelevant".into(), is_super_admin: false, is_organization_admin: false, organization_id: ORG_ID, created_at: chrono::Utc::now(), tokens_valid_after: chrono::Utc::now(), email: None }
+        User { id, username: Username::parse("alice").unwrap(), password_hash: "irrelevant".into(), is_super_admin: false, is_organization_admin: false, organization_id: ORG_ID, created_at: time::OffsetDateTime::now_utc(), tokens_valid_after: time::OffsetDateTime::now_utc(), email: None }
     }
 
     struct Harness {
@@ -302,7 +302,7 @@ mod tests {
                 display_name: "alice".to_string(),
                 is_public: false,
                 is_personal: true,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             },
         );
         let repo = PackageRepositorySummary {
@@ -335,7 +335,7 @@ mod tests {
     async fn a_token_created_before_tokens_valid_after_is_rejected() {
         let user_id = Uuid::new_v4();
         let mut user = regular_user(user_id);
-        user.tokens_valid_after = chrono::Utc::now() + chrono::Duration::seconds(60);
+        user.tokens_valid_after = time::OffsetDateTime::now_utc() + time::Duration::seconds(60);
         let h = harness(user);
 
         let result = h.use_case.execute(ORG_ID, "plaintext-token", None).await;
@@ -347,7 +347,7 @@ mod tests {
     async fn a_token_created_after_tokens_valid_after_still_works() {
         let user_id = Uuid::new_v4();
         let mut user = regular_user(user_id);
-        user.tokens_valid_after = chrono::Utc::now() - chrono::Duration::seconds(60);
+        user.tokens_valid_after = time::OffsetDateTime::now_utc() - time::Duration::seconds(60);
         let h = harness(user);
 
         let result = h.use_case.execute(ORG_ID, "plaintext-token", None).await;
@@ -360,9 +360,9 @@ mod tests {
     async fn an_expired_token_is_rejected_even_when_tokens_valid_after_is_satisfied() {
         let user_id = Uuid::new_v4();
         let mut user = regular_user(user_id);
-        user.tokens_valid_after = chrono::Utc::now() - chrono::Duration::days(365);
+        user.tokens_valid_after = time::OffsetDateTime::now_utc() - time::Duration::days(365);
         let mut token = active_token(user_id);
-        token.expires_at = Some(chrono::Utc::now() - chrono::Duration::seconds(1));
+        token.expires_at = Some(time::OffsetDateTime::now_utc() - time::Duration::seconds(1));
         let h = harness_with_token(user, token);
 
         let result = h.use_case.execute(ORG_ID, "plaintext-token", None).await;

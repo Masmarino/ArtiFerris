@@ -58,7 +58,7 @@ impl RevokePermissionUseCase {
 mod tests {
     use super::*;
     use async_trait::async_trait;
-    use chrono::Utc;
+    use time::OffsetDateTime;
     use artiferris_domain::error::EventStoreError;
     use artiferris_domain::package_repository::{PackageRepositorySummary, RepositoryFormat, RepositoryType};
     use artiferris_domain::permission::{PermissionEvent, PermissionQueryPort};
@@ -134,8 +134,8 @@ mod tests {
                     is_super_admin,
                     is_organization_admin: false,
                     organization_id,
-                    created_at: Utc::now(),
-                    tokens_valid_after: Utc::now(),
+                    created_at: OffsetDateTime::now_utc(),
+                    tokens_valid_after: OffsetDateTime::now_utc(),
                     email: None,
                 },
             );

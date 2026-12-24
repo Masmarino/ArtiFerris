@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use chrono::Utc;
+use time::OffsetDateTime;
 use futures::StreamExt;
 use artiferris_domain::audit::{AdminAuditEvent, AdminAuditRecord};
 use artiferris_domain::configuration_import::{ConfigurationImportPort, ImportBatch, PermissionStream, RepositoryStream};
@@ -196,7 +196,7 @@ fn plan_import(import: ConfigurationImport, context: PlanContext) -> Plan {
         batch.invitations.push(artiferris_domain::invitation::UserInvitation {
             user_id: exported.id,
             token_hash: crate::use_cases::invitation::hash_invitation_token(&token),
-            expires_at: Utc::now() + chrono::Duration::hours(crate::use_cases::invitation::INVITATION_TTL_HOURS),
+            expires_at: OffsetDateTime::now_utc() + time::Duration::hours(crate::use_cases::invitation::INVITATION_TTL_HOURS),
         });
         pending_invitations.push(PendingInvitation { username: exported.username.clone(), email: email.to_string(), activation_url: format!("{}/activate#token={token}", context.activation_origin) });
     }
@@ -620,7 +620,7 @@ mod tests {
     fn public_orgs_for(users: &FakeUsers) -> Arc<FakeOrganizations> {
         let organizations = Arc::new(FakeOrganizations::new());
         for organization_id in users.users.lock().unwrap().values().map(|u| u.organization_id).collect::<std::collections::HashSet<_>>() {
-            organizations.by_id.lock().unwrap().insert(organization_id, Organization { id: organization_id, slug: OrganizationSlug::parse("public").unwrap(), display_name: "Public".to_string(), is_public: true, is_personal: false, created_at: Utc::now() });
+            organizations.by_id.lock().unwrap().insert(organization_id, Organization { id: organization_id, slug: OrganizationSlug::parse("public").unwrap(), display_name: "Public".to_string(), is_public: true, is_personal: false, created_at: OffsetDateTime::now_utc() });
         }
         organizations
     }
@@ -726,8 +726,8 @@ mod tests {
         let hosted_id = Uuid::new_v4();
         ConfigurationImport {
             users: vec![
-                ExportedUser { id: admin_id, username: "admin".to_string(), is_super_admin: true, created_at: Utc::now(), email: Some("admin@example.com".to_string()) },
-                ExportedUser { id: member_id, username: "member".to_string(), is_super_admin: false, created_at: Utc::now(), email: None },
+                ExportedUser { id: admin_id, username: "admin".to_string(), is_super_admin: true, created_at: OffsetDateTime::now_utc(), email: Some("admin@example.com".to_string()) },
+                ExportedUser { id: member_id, username: "member".to_string(), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: None },
             ],
             repositories: vec![
                 ExportedRepository { id: group_id, name: "my-group".to_string(), format: RepositoryFormat::Npm, repo_type: RepositoryType::Group, remote_url: None, remote_username: None, remote_password: None, group_members: vec![hosted_id], quota_bytes: None, retention_keep_last_n: None },
@@ -741,7 +741,7 @@ mod tests {
     #[tokio::test]
     async fn rejects_import_when_a_repository_already_exists() {
         let caller_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let repos = Arc::new(FakePackageRepositoryStore::new());
         Arc::new(CreatePackageRepositoryUseCase::new(repos.clone(), repos.clone())).execute(Uuid::new_v4(), "existing", RepositoryFormat::Npm, RepositoryType::Hosted, None, None, None, caller_id).await.unwrap();
         let permissions = Arc::new(FakePermissionStore::new());
@@ -758,8 +758,8 @@ mod tests {
         let caller_id = Uuid::new_v4();
         let other_id = Uuid::new_v4();
         let users = Arc::new(FakeUsers::seeded(vec![
-            User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None },
-            User { id: other_id, username: Username::parse("other").unwrap(), password_hash: "h".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None },
+            User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None },
+            User { id: other_id, username: Username::parse("other").unwrap(), password_hash: "h".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None },
         ]));
         let use_case = import_use_case(users, Arc::new(FakePackageRepositoryStore::new()), Arc::new(FakePermissionStore::new()), Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) }), Arc::new(FakeInvitations::new()), Arc::new(FakeEmail::new()));
 
@@ -783,7 +783,7 @@ mod tests {
     async fn restores_users_repositories_permissions_and_settings_on_an_empty_instance() {
         let caller_id = Uuid::new_v4();
         let caller_org_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: caller_org_id, created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: caller_org_id, created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let repos = Arc::new(FakePackageRepositoryStore::new());
         let permissions = Arc::new(FakePermissionStore::new());
         let settings = Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) });
@@ -826,13 +826,13 @@ mod tests {
     async fn an_instance_with_a_real_organization_besides_the_public_one_is_refused() {
         let caller_id = Uuid::new_v4();
         let organization_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id, created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id, created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let repos = Arc::new(FakePackageRepositoryStore::new());
         let permissions = Arc::new(FakePermissionStore::new());
         let settings = Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) });
         let email = Arc::new(FakeEmail::new());
         let organizations = Arc::new(FakeOrganizations::new());
-        organizations.create(&Organization { id: organization_id, slug: OrganizationSlug::parse("acme").unwrap(), display_name: "Acme".to_string(), is_public: false, is_personal: false, created_at: Utc::now() }).await.unwrap();
+        organizations.create(&Organization { id: organization_id, slug: OrganizationSlug::parse("acme").unwrap(), display_name: "Acme".to_string(), is_public: false, is_personal: false, created_at: OffsetDateTime::now_utc() }).await.unwrap();
         let mut wiring = Wiring::new(users.clone(), repos.clone(), permissions, settings, Arc::new(FakeInvitations::new()), email.clone());
         wiring.organizations = organizations;
         let (use_case, _) = wiring.build();
@@ -849,10 +849,10 @@ mod tests {
     async fn a_personal_namespace_alongside_the_public_organization_does_not_count_as_multi_tenant() {
         let caller_id = Uuid::new_v4();
         let public_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: public_id, created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: public_id, created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let organizations = Arc::new(FakeOrganizations::new());
-        organizations.create(&Organization { id: public_id, slug: OrganizationSlug::parse("public").unwrap(), display_name: "Public".to_string(), is_public: true, is_personal: false, created_at: Utc::now() }).await.unwrap();
-        organizations.create(&Organization { id: Uuid::new_v4(), slug: OrganizationSlug::parse("alice").unwrap(), display_name: "alice".to_string(), is_public: false, is_personal: true, created_at: Utc::now() }).await.unwrap();
+        organizations.create(&Organization { id: public_id, slug: OrganizationSlug::parse("public").unwrap(), display_name: "Public".to_string(), is_public: true, is_personal: false, created_at: OffsetDateTime::now_utc() }).await.unwrap();
+        organizations.create(&Organization { id: Uuid::new_v4(), slug: OrganizationSlug::parse("alice").unwrap(), display_name: "alice".to_string(), is_public: false, is_personal: true, created_at: OffsetDateTime::now_utc() }).await.unwrap();
         let repos = Arc::new(FakePackageRepositoryStore::new());
         let permissions = Arc::new(FakePermissionStore::new());
         let settings = Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) });
@@ -876,8 +876,8 @@ mod tests {
             is_super_admin: true,
             is_organization_admin: false,
             organization_id: caller_org_id,
-            created_at: Utc::now(),
-            tokens_valid_after: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            tokens_valid_after: OffsetDateTime::now_utc(),
             email: None,
         }]));
         let repos = Arc::new(FakePackageRepositoryStore::new());
@@ -900,11 +900,11 @@ mod tests {
     #[tokio::test]
     async fn an_imported_user_with_the_reserved_prefix_is_reported_not_created() {
         let caller_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let settings = Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) });
         let use_case = import_use_case(users, Arc::new(FakePackageRepositoryStore::new()), Arc::new(FakePermissionStore::new()), settings, Arc::new(FakeInvitations::new()), Arc::new(FakeEmail::new()));
         let import = ConfigurationImport {
-            users: vec![ExportedUser { id: Uuid::new_v4(), username: "artiferris-npm".to_string(), is_super_admin: false, created_at: Utc::now(), email: None }],
+            users: vec![ExportedUser { id: Uuid::new_v4(), username: "artiferris-npm".to_string(), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: None }],
             repositories: vec![],
             permissions: vec![],
             system_settings: SystemSettings::defaults(),
@@ -919,7 +919,7 @@ mod tests {
     #[tokio::test]
     async fn restoring_a_proxy_repository_also_restores_its_remote_credentials() {
         let caller_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let repos = Arc::new(FakePackageRepositoryStore::new());
         let permissions = Arc::new(FakePermissionStore::new());
         let settings = Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) });
@@ -954,7 +954,7 @@ mod tests {
     #[tokio::test]
     async fn restoring_a_proxy_repository_with_no_credentials_flags_it_in_the_report() {
         let caller_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let repos = Arc::new(FakePackageRepositoryStore::new());
         let permissions = Arc::new(FakePermissionStore::new());
         let settings = Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) });
@@ -986,7 +986,7 @@ mod tests {
     #[tokio::test]
     async fn a_restored_user_without_an_email_is_not_invited() {
         let caller_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let invitations = Arc::new(FakeInvitations::new());
         let use_case = import_use_case(users, Arc::new(FakePackageRepositoryStore::new()), Arc::new(FakePermissionStore::new()), Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) }), invitations.clone(), Arc::new(FakeEmail::new()));
         let import = sample_import();
@@ -1002,7 +1002,7 @@ mod tests {
     #[tokio::test]
     async fn a_username_collision_with_the_calling_admin_is_reported_not_a_raw_db_error() {
         let caller_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("admin").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("admin").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let use_case = import_use_case(users.clone(), Arc::new(FakePackageRepositoryStore::new()), Arc::new(FakePermissionStore::new()), Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) }), Arc::new(FakeInvitations::new()), Arc::new(FakeEmail::new()));
         let import = sample_import();
         let member_id = import.users[1].id;
@@ -1024,7 +1024,7 @@ mod tests {
     #[tokio::test]
     async fn a_user_whose_insert_fails_does_not_get_permissions_or_an_invitation_entry() {
         let caller_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("admin").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("admin").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let mut import = sample_import();
         let admin_export_id = import.users[0].id;
         let hosted_id = import.repositories[1].id;
@@ -1041,7 +1041,7 @@ mod tests {
     async fn a_duplicate_repository_name_in_the_export_fails_that_one_repository_but_the_rest_of_the_import_continues() {
         let caller_id = Uuid::new_v4();
         let caller_org_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: caller_org_id, created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: caller_org_id, created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let mut import = sample_import();
         let duplicate_name = import.repositories[0].name.clone();
         import.repositories[1].name = duplicate_name.clone();
@@ -1066,7 +1066,7 @@ mod tests {
     #[tokio::test]
     async fn a_failed_invitation_email_is_reported_but_does_not_fail_the_import() {
         let caller_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let email = Arc::new(FakeEmail::failing_for(&["admin@example.com"]));
         let use_case = import_use_case(users, Arc::new(FakePackageRepositoryStore::new()), Arc::new(FakePermissionStore::new()), Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) }), Arc::new(FakeInvitations::new()), email);
 
@@ -1081,14 +1081,14 @@ mod tests {
     #[tokio::test]
     async fn an_imported_user_with_an_invalid_email_is_reported_not_created() {
         let caller_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let email = Arc::new(FakeEmail::new());
         let use_case = import_use_case(users.clone(), Arc::new(FakePackageRepositoryStore::new()), Arc::new(FakePermissionStore::new()), Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) }), Arc::new(FakeInvitations::new()), email.clone());
         let import = ConfigurationImport {
             users: vec![
-                ExportedUser { id: Uuid::new_v4(), username: "injected".to_string(), is_super_admin: false, created_at: Utc::now(), email: Some("a@b.com\r\nBcc: victim@evil.com".to_string()) },
-                ExportedUser { id: Uuid::new_v4(), username: "no-at-sign".to_string(), is_super_admin: false, created_at: Utc::now(), email: Some("not-an-email".to_string()) },
-                ExportedUser { id: Uuid::new_v4(), username: "fine".to_string(), is_super_admin: false, created_at: Utc::now(), email: Some("fine@example.com".to_string()) },
+                ExportedUser { id: Uuid::new_v4(), username: "injected".to_string(), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: Some("a@b.com\r\nBcc: victim@evil.com".to_string()) },
+                ExportedUser { id: Uuid::new_v4(), username: "no-at-sign".to_string(), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: Some("not-an-email".to_string()) },
+                ExportedUser { id: Uuid::new_v4(), username: "fine".to_string(), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: Some("fine@example.com".to_string()) },
             ],
             repositories: vec![],
             permissions: vec![],
@@ -1141,7 +1141,7 @@ mod tests {
     #[tokio::test]
     async fn two_imports_started_together_cannot_both_find_the_instance_empty() {
         let caller_id = Uuid::new_v4();
-        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }]));
+        let users = Arc::new(FakeUsers::seeded(vec![User { id: caller_id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }]));
         let repos = Arc::new(FakePackageRepositoryStore::new());
         let permissions = Arc::new(FakePermissionStore::new());
         let lock = Arc::new(futures::lock::Mutex::new(()));
@@ -1164,7 +1164,7 @@ mod tests {
     }
 
     fn caller(id: Uuid) -> User {
-        User { id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }
+        User { id, username: Username::parse("caller").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }
     }
 
     #[tokio::test]
@@ -1191,7 +1191,7 @@ mod tests {
         let caller_id = Uuid::new_v4();
         let users = Arc::new(FakeUsers::seeded(vec![caller(caller_id)]));
         let mut import = sample_import();
-        import.users.push(ExportedUser { id: Uuid::new_v4(), username: "artiferris-npm".to_string(), is_super_admin: false, created_at: Utc::now(), email: None });
+        import.users.push(ExportedUser { id: Uuid::new_v4(), username: "artiferris-npm".to_string(), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: None });
         let wiring = Wiring::new(users, Arc::new(FakePackageRepositoryStore::new()), Arc::new(FakePermissionStore::new()), Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) }), Arc::new(FakeInvitations::new()), Arc::new(FakeEmail::new()));
         let (use_case, store) = wiring.build();
 
@@ -1225,7 +1225,7 @@ mod tests {
         wiring.hasher = hasher.clone();
         let (use_case, _) = wiring.build();
         let import = ConfigurationImport {
-            users: (0..5).map(|n| ExportedUser { id: Uuid::new_v4(), username: format!("user-{n}"), is_super_admin: false, created_at: Utc::now(), email: None }).collect(),
+            users: (0..5).map(|n| ExportedUser { id: Uuid::new_v4(), username: format!("user-{n}"), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: None }).collect(),
             repositories: vec![],
             permissions: vec![],
             system_settings: SystemSettings::defaults(),
@@ -1247,10 +1247,10 @@ mod tests {
         let (first, twin) = (Uuid::new_v4(), Uuid::new_v4());
         let import = ConfigurationImport {
             users: vec![
-                ExportedUser { id: first, username: "alice".to_string(), is_super_admin: false, created_at: Utc::now(), email: None },
-                ExportedUser { id: twin, username: "Alice".to_string(), is_super_admin: false, created_at: Utc::now(), email: None },
-                ExportedUser { id: first, username: "bob".to_string(), is_super_admin: false, created_at: Utc::now(), email: None },
-                ExportedUser { id: caller_id, username: "carol".to_string(), is_super_admin: false, created_at: Utc::now(), email: None },
+                ExportedUser { id: first, username: "alice".to_string(), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: None },
+                ExportedUser { id: twin, username: "Alice".to_string(), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: None },
+                ExportedUser { id: first, username: "bob".to_string(), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: None },
+                ExportedUser { id: caller_id, username: "carol".to_string(), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: None },
             ],
             repositories: vec![],
             permissions: vec![],
@@ -1314,7 +1314,7 @@ mod tests {
 
     #[test]
     fn planning_twenty_thousand_entries_of_each_kind_is_fast() {
-        let users: Vec<ExportedUser> = (0..20_000).map(|i| ExportedUser { id: Uuid::new_v4(), username: format!("user{i}"), is_super_admin: false, created_at: Utc::now(), email: Some(format!("user{i}@example.com")) }).collect();
+        let users: Vec<ExportedUser> = (0..20_000).map(|i| ExportedUser { id: Uuid::new_v4(), username: format!("user{i}"), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: Some(format!("user{i}@example.com")) }).collect();
         let repositories: Vec<ExportedRepository> = (0..20_000)
             .map(|i| ExportedRepository { id: Uuid::new_v4(), name: format!("repo{i}"), format: RepositoryFormat::Npm, repo_type: RepositoryType::Hosted, remote_url: None, remote_username: None, remote_password: None, group_members: vec![], quota_bytes: None, retention_keep_last_n: None })
             .collect();
@@ -1373,7 +1373,7 @@ mod tests {
 
     fn import_of_users_with_email(count: usize) -> ConfigurationImport {
         ConfigurationImport {
-            users: (0..count).map(|i| ExportedUser { id: Uuid::new_v4(), username: format!("user{i}"), is_super_admin: false, created_at: Utc::now(), email: Some(format!("user{i}@example.com")) }).collect(),
+            users: (0..count).map(|i| ExportedUser { id: Uuid::new_v4(), username: format!("user{i}"), is_super_admin: false, created_at: OffsetDateTime::now_utc(), email: Some(format!("user{i}@example.com")) }).collect(),
             repositories: vec![],
             permissions: vec![],
             system_settings: SystemSettings::defaults(),

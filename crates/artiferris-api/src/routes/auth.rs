@@ -192,7 +192,7 @@ async fn login(
             // `JwtMfaPendingTokenIssuer` ignores this ttl and always uses its own fixed, short lifetime.
             let mfa_token = state
                 .mfa_pending_token_issuer
-                .issue(user_id, chrono::Duration::minutes(5))
+                .issue(user_id, time::Duration::minutes(5))
                 .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse::message("internal error".to_string()))))?;
             Ok(Json(LoginResponse {
                 token: None,
@@ -253,7 +253,7 @@ async fn register(
 
     let mfa_token = state
         .mfa_pending_token_issuer
-        .issue(user_id, chrono::Duration::minutes(5))
+        .issue(user_id, time::Duration::minutes(5))
         .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse::message("internal error".to_string()))))?;
     Ok(Json(LoginResponse { token: None, mfa_token: Some(mfa_token), mfa_setup_required: true, mfa_has_totp: false, mfa_has_passkey: false }))
 }
@@ -549,7 +549,7 @@ fn consume_mfa_token(state: &AppState, user_id: uuid::Uuid, mfa_token: &str) -> 
 
 async fn issue_session_token(state: &AppState, user: &User) -> Result<String, ApiError> {
     let settings = state.get_system_settings.execute(user.organization_id).await.map_err(|e| application_error_response("failed to get system settings", e))?;
-    state.token_issuer.issue(user.id, chrono::Duration::hours(settings.session_ttl_hours as i64)).map_err(|_| internal_error())
+    state.token_issuer.issue(user.id, time::Duration::hours(settings.session_ttl_hours as i64)).map_err(|_| internal_error())
 }
 
 async fn record_login(state: &AppState, user: &User, second_factor: MfaMethod) {
@@ -963,7 +963,7 @@ mod tests {
                 user_id,
                 name: "Test key".to_string(),
                 passkey_data: vec![0u8; 8],
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
                 last_used_at: None,
             }, None)
             .await
@@ -1221,7 +1221,7 @@ mod tests {
         let enrollment = state.enroll_totp.execute(user_id, "florian", Some("sup3r-s3cret!")).await.unwrap();
         let code = artiferris_application::use_cases::mfa::generate_current_totp_code(&enrollment.secret_base32);
         state.confirm_totp.execute(user_id, "florian", &code).await.unwrap();
-        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, chrono::Duration::minutes(5)).unwrap();
+        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, time::Duration::minutes(5)).unwrap();
         let app = build_router(state);
 
         let response = app
@@ -1343,10 +1343,10 @@ mod tests {
         let user_id = state.create_user.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "florian", "sup3r-s3cret!", false).await.unwrap();
         state
             .webauthn_credentials
-            .insert(&artiferris_domain::webauthn::WebauthnCredential { id: uuid::Uuid::new_v4(), user_id, name: "YubiKey".to_string(), passkey_data: b"opaque".to_vec(), created_at: chrono::Utc::now(), last_used_at: None }, None)
+            .insert(&artiferris_domain::webauthn::WebauthnCredential { id: uuid::Uuid::new_v4(), user_id, name: "YubiKey".to_string(), passkey_data: b"opaque".to_vec(), created_at: time::OffsetDateTime::now_utc(), last_used_at: None }, None)
             .await
             .unwrap();
-        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, chrono::Duration::minutes(5)).unwrap();
+        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, time::Duration::minutes(5)).unwrap();
         let app = build_router(state);
 
         let response = app
@@ -1369,7 +1369,7 @@ mod tests {
         let state = AppState::build(pool, &test_config());
         let user_id = state.create_user.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "florian", "sup3r-s3cret!", false).await.unwrap();
         enroll_and_confirm_totp(&state, user_id, "sup3r-s3cret!").await;
-        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, chrono::Duration::minutes(5)).unwrap();
+        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, time::Duration::minutes(5)).unwrap();
         let app = build_router(state);
 
         let response = app
@@ -1544,7 +1544,7 @@ mod tests {
         let state = AppState::build(pool, &test_config());
         let user_id = state.create_user.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "florian", "sup3r-s3cret!", false).await.unwrap();
         enroll_a_passkey(&state, user_id).await;
-        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, chrono::Duration::minutes(5)).unwrap();
+        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, time::Duration::minutes(5)).unwrap();
         let app = build_router(state);
 
         for _ in 0..PASSKEY_START_ATTEMPTS {
@@ -1673,7 +1673,7 @@ mod tests {
             .upsert(&artiferris_domain::invitation::UserInvitation {
                 user_id,
                 token_hash: artiferris_application::use_cases::invitation::hash_invitation_token("raw-test-token"),
-                expires_at: chrono::Utc::now() + chrono::Duration::hours(24),
+                expires_at: time::OffsetDateTime::now_utc() + time::Duration::hours(24),
             }, None)
             .await
             .unwrap();
@@ -1693,7 +1693,7 @@ mod tests {
             .upsert(&artiferris_domain::invitation::UserInvitation {
                 user_id,
                 token_hash: artiferris_application::use_cases::invitation::hash_invitation_token(token),
-                expires_at: chrono::Utc::now() + chrono::Duration::hours(24),
+                expires_at: time::OffsetDateTime::now_utc() + time::Duration::hours(24),
             }, None)
             .await
             .unwrap();
@@ -1821,7 +1821,7 @@ mod tests {
             .upsert(&artiferris_domain::invitation::UserInvitation {
                 user_id,
                 token_hash: artiferris_application::use_cases::invitation::hash_invitation_token("raw-test-token"),
-                expires_at: chrono::Utc::now() - chrono::Duration::hours(1),
+                expires_at: time::OffsetDateTime::now_utc() - time::Duration::hours(1),
             }, None)
             .await
             .unwrap();
@@ -1948,7 +1948,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -2020,7 +2020,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -2419,7 +2419,7 @@ mod tests {
         let state = AppState::build(pool, &test_config());
         let user_id = state.create_user.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "florian", "sup3r-s3cret!", false).await.unwrap();
         enroll_and_confirm_totp(&state, user_id, "sup3r-s3cret!").await;
-        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, chrono::Duration::minutes(5)).unwrap();
+        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, time::Duration::minutes(5)).unwrap();
         let app = build_router(state.clone());
 
         let response = app
@@ -3121,7 +3121,7 @@ mod tests {
                 display_name: slug.to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -3586,7 +3586,7 @@ mod tests {
         let payload_bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD_NO_PAD, payload_b64).unwrap();
         let payload: serde_json::Value = serde_json::from_slice(&payload_bytes).unwrap();
         let exp = payload["exp"].as_i64().unwrap();
-        let now = chrono::Utc::now().timestamp();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let ttl_seconds = exp - now;
         assert!(ttl_seconds > 0 && ttl_seconds <= 3600, "expected a ~1 hour TTL from acme's own session_ttl_hours=1, got {ttl_seconds} seconds");
     }
@@ -3638,7 +3638,7 @@ mod tests {
         let state = AppState::build(pool, &test_config());
         let user_id = state.create_user.execute(Uuid::parse_str(PUBLIC_ORG).unwrap(), "florian", "sup3r-s3cret!", false).await.unwrap();
         enroll_and_confirm_totp(&state, user_id, "sup3r-s3cret!").await;
-        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, chrono::Duration::minutes(5)).unwrap();
+        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, time::Duration::minutes(5)).unwrap();
         let app = build_router(state);
 
         let handles: Vec<_> = (0..40)
@@ -3693,7 +3693,7 @@ mod tests {
         let state = AppState::build(pool, &test_config());
         let user_id = state.create_user.execute(Uuid::parse_str(PUBLIC_ORG).unwrap(), "florian", "sup3r-s3cret!", false).await.unwrap();
         enroll_and_confirm_totp(&state, user_id, "sup3r-s3cret!").await;
-        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, chrono::Duration::minutes(5)).unwrap();
+        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, time::Duration::minutes(5)).unwrap();
         let_the_clock_tick().await;
         state.users.update_password(user_id, "new-hash".to_string(), None).await.unwrap();
         let credential = state.totp_credentials.get(user_id).await.unwrap().unwrap();
@@ -3711,7 +3711,7 @@ mod tests {
         let state = AppState::build(pool, &test_config());
         let user_id = state.create_user.execute(Uuid::parse_str(PUBLIC_ORG).unwrap(), "florian", "sup3r-s3cret!", false).await.unwrap();
         enroll_and_confirm_totp(&state, user_id, "sup3r-s3cret!").await;
-        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, chrono::Duration::minutes(5)).unwrap();
+        let mfa_token = state.mfa_pending_token_issuer.issue(user_id, time::Duration::minutes(5)).unwrap();
         let app = build_router(state.clone());
         let next_code = || async {
             let credential = state.totp_credentials.get(user_id).await.unwrap().unwrap();
@@ -3979,7 +3979,7 @@ mod tests {
             .upsert(&artiferris_domain::invitation::UserInvitation {
                 user_id,
                 token_hash: artiferris_application::use_cases::invitation::hash_invitation_token("raw-test-token"),
-                expires_at: chrono::Utc::now() + chrono::Duration::hours(24),
+                expires_at: time::OffsetDateTime::now_utc() + time::Duration::hours(24),
             }, None)
             .await
             .unwrap();

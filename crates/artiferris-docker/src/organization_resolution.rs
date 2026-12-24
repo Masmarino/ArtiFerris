@@ -107,7 +107,7 @@ mod tests {
                 display_name: slug.to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -124,7 +124,7 @@ mod tests {
         let id = uuid::Uuid::new_v4();
         state
             .organizations
-            .create(&Organization { id, slug: OrganizationSlug::parse(slug).unwrap(), display_name: slug.to_string(), is_public: false, is_personal: false, created_at: chrono::Utc::now() })
+            .create(&Organization { id, slug: OrganizationSlug::parse(slug).unwrap(), display_name: slug.to_string(), is_public: false, is_personal: false, created_at: time::OffsetDateTime::now_utc() })
             .await
             .unwrap();
         id

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::docker_registry::{DOCKER_TAG_QUOTA_BYTES, Digest, DockerImageName, DockerManifest, DockerManifestRepositoryPort, DockerMediaType, MAX_TAGS_PER_REPOSITORY};
 use artiferris_domain::error::DomainError;
 use crate::error_ext::InfraErr;
@@ -42,7 +42,7 @@ struct ManifestRow {
     digest: String,
     media_type: String,
     body: Vec<u8>,
-    created_at: DateTime<Utc>,
+    created_at: OffsetDateTime,
 }
 
 impl ManifestRow {
@@ -440,7 +440,7 @@ impl DockerManifestRepositoryPort for PostgresDockerManifestRepository {
         rows.into_iter().map(|r| Digest::parse(&r.digest)).collect()
     }
 
-    async fn list_tag_manifest_summaries(&self, repository_id: Uuid, image_name: &DockerImageName, limit: i64) -> Result<Vec<(String, Digest, DockerMediaType, DateTime<Utc>)>, DomainError> {
+    async fn list_tag_manifest_summaries(&self, repository_id: Uuid, image_name: &DockerImageName, limit: i64) -> Result<Vec<(String, Digest, DockerMediaType, OffsetDateTime)>, DomainError> {
         let rows = sqlx::query!(
             "SELECT t.tag, m.digest, m.media_type, m.created_at \
              FROM docker_tags t JOIN docker_manifests m ON m.id = t.manifest_id \
@@ -471,7 +471,7 @@ impl DockerManifestRepositoryPort for PostgresDockerManifestRepository {
         rows.into_iter().map(|r| Ok((Digest::parse(&r.digest)?, r.body))).collect()
     }
 
-    async fn list_repository_tag_manifest_summaries(&self, repository_id: Uuid) -> Result<Vec<(DockerImageName, String, Digest, DockerMediaType, DateTime<Utc>)>, DomainError> {
+    async fn list_repository_tag_manifest_summaries(&self, repository_id: Uuid) -> Result<Vec<(DockerImageName, String, Digest, DockerMediaType, OffsetDateTime)>, DomainError> {
         let rows = sqlx::query!(
             "SELECT t.image_name, t.tag, m.digest, m.media_type, m.created_at \
              FROM docker_tags t JOIN docker_manifests m ON m.id = t.manifest_id \
@@ -486,7 +486,7 @@ impl DockerManifestRepositoryPort for PostgresDockerManifestRepository {
             .collect()
     }
 
-    async fn list_repository_tag_updates(&self, repository_id: Uuid) -> Result<Vec<(DockerImageName, String, Digest, DateTime<Utc>)>, DomainError> {
+    async fn list_repository_tag_updates(&self, repository_id: Uuid) -> Result<Vec<(DockerImageName, String, Digest, OffsetDateTime)>, DomainError> {
         let rows = sqlx::query!(
             "SELECT t.image_name, t.tag, m.digest, t.updated_at \
              FROM docker_tags t JOIN docker_manifests m ON m.id = t.manifest_id \
@@ -508,7 +508,7 @@ impl DockerManifestRepositoryPort for PostgresDockerManifestRepository {
             .collect())
     }
 
-    async fn list_untagged_manifests(&self, repository_id: Uuid, untagged_before: DateTime<Utc>) -> Result<Vec<(DockerImageName, Digest)>, DomainError> {
+    async fn list_untagged_manifests(&self, repository_id: Uuid, untagged_before: OffsetDateTime) -> Result<Vec<(DockerImageName, Digest)>, DomainError> {
         let rows = sqlx::query!(
             "SELECT m.image_name, m.digest FROM docker_manifests m \
              WHERE m.package_repository_id = $1 AND COALESCE(m.untagged_since, m.created_at) < $2 \
@@ -527,7 +527,7 @@ impl DockerManifestRepositoryPort for PostgresDockerManifestRepository {
         rows.into_iter().map(|r| Ok((DockerImageName::parse(&r.image_name)?, Digest::parse(&r.digest)?))).collect()
     }
 
-    async fn delete_untagged_manifest(&self, repository_id: Uuid, image_name: &DockerImageName, digest: &Digest, untagged_before: DateTime<Utc>) -> Result<bool, DomainError> {
+    async fn delete_untagged_manifest(&self, repository_id: Uuid, image_name: &DockerImageName, digest: &Digest, untagged_before: OffsetDateTime) -> Result<bool, DomainError> {
         let mut tx = self.pool.begin().await.infra_err()?;
         let untagged = sqlx::query!(
             "SELECT m.id FROM docker_manifests m \
@@ -621,7 +621,7 @@ mod tests {
             digest: Digest::of(b"manifest-bytes"),
             media_type: DockerMediaType::DockerV2Manifest,
             body: br#"{"schemaVersion": 2}"#.to_vec(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         }
     }
 
@@ -663,7 +663,7 @@ mod tests {
     async fn seed_referenced_manifest(pool: &sqlx::PgPool, repo: &PostgresDockerManifestRepository, repository_id: Uuid, name: &DockerImageName, layer: &Digest, age_days: i64) -> DockerManifest {
         seed_blob(pool, layer).await;
         let mut manifest = sample_manifest(repository_id, name);
-        manifest.created_at = chrono::Utc::now() - chrono::Duration::days(age_days);
+        manifest.created_at = time::OffsetDateTime::now_utc() - time::Duration::days(age_days);
         repo.insert_manifest(&manifest, &[layer.clone()]).await.unwrap();
         sqlx::query!("UPDATE docker_blobs SET reference_count = 1 WHERE digest = $1", layer.as_str()).execute(pool).await.unwrap();
         manifest
@@ -696,7 +696,7 @@ mod tests {
         let name = DockerImageName::parse("app").unwrap();
         let layer = Digest::of(b"layer");
         let manifest = seed_referenced_manifest(&pool, &repo, repository_id, &name, &layer, 30).await;
-        let cutoff = chrono::Utc::now() - chrono::Duration::days(7);
+        let cutoff = time::OffsetDateTime::now_utc() - time::Duration::days(7);
 
         make_manifest_deletes_fail(&pool).await;
         assert!(repo.delete_untagged_manifest(repository_id, &name, &manifest.digest, cutoff).await.is_err());
@@ -1125,22 +1125,22 @@ mod tests {
         let image_name = DockerImageName::parse("myimage").unwrap();
         let old_release = sample_manifest(repository_id, &image_name);
         let mut backdated = old_release.clone();
-        backdated.created_at = chrono::Utc::now() - chrono::Duration::days(180);
+        backdated.created_at = time::OffsetDateTime::now_utc() - time::Duration::days(180);
         repo.insert_manifest(&backdated, &[]).await.unwrap();
 
         repo.set_tag(repository_id, &image_name, "prod", backdated.id).await.unwrap();
 
         let updates = repo.list_repository_tag_updates(repository_id).await.unwrap();
         assert_eq!(updates.len(), 1);
-        assert!(updates[0].3 > chrono::Utc::now() - chrono::Duration::minutes(1), "the tag was set just now, whatever the manifest's own age");
+        assert!(updates[0].3 > time::OffsetDateTime::now_utc() - time::Duration::minutes(1), "the tag was set just now, whatever the manifest's own age");
         let summaries = repo.list_repository_tag_manifest_summaries(repository_id).await.unwrap();
-        assert!(summaries[0].4 < chrono::Utc::now() - chrono::Duration::days(100), "while the manifest itself is old");
+        assert!(summaries[0].4 < time::OffsetDateTime::now_utc() - time::Duration::days(100), "while the manifest itself is old");
     }
 
     async fn manifest_aged(repo: &PostgresDockerManifestRepository, repository_id: Uuid, image_name: &DockerImageName, content: &[u8], days: i64) -> DockerManifest {
         let mut manifest = sample_manifest(repository_id, image_name);
         manifest.digest = Digest::of(content);
-        manifest.created_at = chrono::Utc::now() - chrono::Duration::days(days);
+        manifest.created_at = time::OffsetDateTime::now_utc() - time::Duration::days(days);
         repo.insert_manifest(&manifest, &[]).await.unwrap();
         manifest
     }
@@ -1163,11 +1163,11 @@ mod tests {
         let same_digest_elsewhere = {
             let mut m = sample_manifest(repository_id, &other_image);
             m.digest = member.digest.clone();
-            m.created_at = chrono::Utc::now() - chrono::Duration::days(30);
+            m.created_at = time::OffsetDateTime::now_utc() - time::Duration::days(30);
             repo.insert_manifest(&m, &[]).await.unwrap();
             m
         };
-        let listed = repo.list_untagged_manifests(repository_id, chrono::Utc::now() - chrono::Duration::days(7)).await.unwrap();
+        let listed = repo.list_untagged_manifests(repository_id, time::OffsetDateTime::now_utc() - time::Duration::days(7)).await.unwrap();
 
         let mut digests: Vec<(String, String)> = listed.into_iter().map(|(name, digest)| (name.as_str().to_string(), digest.as_str().to_string())).collect();
         digests.sort();
@@ -1190,7 +1190,7 @@ mod tests {
         let old_release = manifest_aged(&repo, repository_id, &image_name, b"old-release", 90).await;
         let new_release = manifest_aged(&repo, repository_id, &image_name, b"new-release", 1).await;
         repo.set_tag(repository_id, &image_name, "stable", old_release.id).await.unwrap();
-        let cutoff = chrono::Utc::now() - chrono::Duration::days(7);
+        let cutoff = time::OffsetDateTime::now_utc() - time::Duration::days(7);
 
         repo.set_tag(repository_id, &image_name, "stable", new_release.id).await.unwrap();
 
@@ -1230,7 +1230,7 @@ mod tests {
         seed_repository(&pool, repository_id).await;
         let image_name = DockerImageName::parse("myimage").unwrap();
         let manifest = manifest_aged(&repo, repository_id, &image_name, b"revived", 30).await;
-        let cutoff = chrono::Utc::now() - chrono::Duration::days(7);
+        let cutoff = time::OffsetDateTime::now_utc() - time::Duration::days(7);
 
         repo.set_tag(repository_id, &image_name, "revived", manifest.id).await.unwrap();
         assert!(!repo.delete_untagged_manifest(repository_id, &image_name, &manifest.digest, cutoff).await.unwrap());
@@ -1248,7 +1248,7 @@ mod tests {
         seed_repository(&pool, repository_id).await;
         let image_name = DockerImageName::parse("myimage").unwrap();
         let manifest = manifest_aged(&repo, repository_id, &image_name, b"revived", 30).await;
-        let cutoff = chrono::Utc::now() - chrono::Duration::days(7);
+        let cutoff = time::OffsetDateTime::now_utc() - time::Duration::days(7);
 
         let mut tagging = pool.begin().await.unwrap();
         sqlx::query!("SELECT id FROM docker_manifests WHERE id = $1 FOR KEY SHARE", manifest.id).fetch_one(&mut *tagging).await.unwrap();
@@ -1302,14 +1302,14 @@ mod tests {
 
         let untagged_since = |id: Uuid| {
             let pool = pool.clone();
-            async move { sqlx::query_scalar::<_, Option<DateTime<Utc>>>("SELECT untagged_since FROM docker_manifests WHERE id = $1").bind(id).fetch_one(&pool).await.unwrap() }
+            async move { sqlx::query_scalar::<_, Option<OffsetDateTime>>("SELECT untagged_since FROM docker_manifests WHERE id = $1").bind(id).fetch_one(&pool).await.unwrap() }
         };
         assert!(untagged_since(tagged).await.is_none(), "a tagged manifest is not untagged");
         let started = untagged_since(untagged).await.expect("the grace period starts at the upgrade");
-        assert!(chrono::Utc::now() - started < chrono::Duration::minutes(1));
+        assert!(time::OffsetDateTime::now_utc() - started < time::Duration::minutes(1));
         assert!(untagged_since(never_tagged).await.is_some(), "a manifest that was never tagged gets the same grace");
         let repo = PostgresDockerManifestRepository::new(pool.clone());
-        let cutoff = chrono::Utc::now() - chrono::Duration::days(7);
+        let cutoff = time::OffsetDateTime::now_utc() - time::Duration::days(7);
         assert!(repo.list_untagged_manifests(repository_id, cutoff).await.unwrap().is_empty(), "nothing is reclaimable at the first sweep after the upgrade");
 
         sqlx::raw_sql(include_str!("../../migrations/0010_docker_manifest_untagged_since.sql")).execute(&pool).await.unwrap();

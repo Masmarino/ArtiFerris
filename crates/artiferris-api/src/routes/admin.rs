@@ -3,7 +3,7 @@ use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_application::error::ApplicationError;
 use artiferris_application::use_cases::admin::MAX_ADMIN_TOKEN_PAGE;
 use artiferris_application::use_cases::smtp::{SmtpSettingsView, UpdateSmtpSettingsInput};
@@ -65,8 +65,10 @@ struct AuditQueryParams {
     exclude_aggregate_type: Option<String>,
     aggregate_id: Option<String>,
     actor_id: Option<Uuid>,
-    from: Option<DateTime<Utc>>,
-    to: Option<DateTime<Utc>>,
+    #[serde(with = "artiferris_domain::rfc3339::option", default)]
+    from: Option<OffsetDateTime>,
+    #[serde(with = "artiferris_domain::rfc3339::option", default)]
+    to: Option<OffsetDateTime>,
     organization_id: Option<Uuid>,
     /// The `next_cursor` of the previous page.
     cursor: Option<String>,
@@ -79,7 +81,8 @@ struct AuditEntryResponse {
     aggregate_id: String,
     event_type: String,
     payload: serde_json::Value,
-    occurred_at: DateTime<Utc>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+    occurred_at: OffsetDateTime,
     actor_id: Option<Uuid>,
 }
 
@@ -92,14 +95,14 @@ struct AuditPageResponse {
 
 /// Opaque to clients: base64url of `<unix micros>.<entry id>`.
 fn encode_audit_cursor(cursor: &AuditCursor) -> String {
-    base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, format!("{}.{}", cursor.occurred_at.timestamp_micros(), cursor.id))
+    base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, format!("{}.{}", cursor.occurred_at.unix_timestamp_nanos() / 1_000, cursor.id))
 }
 
 fn decode_audit_cursor(raw: &str) -> Option<AuditCursor> {
     let bytes = base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, raw).ok()?;
     let text = String::from_utf8(bytes).ok()?;
     let (micros, id) = text.split_once('.')?;
-    Some(AuditCursor { occurred_at: DateTime::from_timestamp_micros(micros.parse().ok()?)?, id: Uuid::parse_str(id).ok()? })
+    Some(AuditCursor { occurred_at: OffsetDateTime::from_unix_timestamp_nanos(i128::from(micros.parse::<i64>().ok()?) * 1_000).ok()?, id: Uuid::parse_str(id).ok()? })
 }
 
 fn internal_error<E>(_: E) -> (StatusCode, Json<ErrorResponse>) {
@@ -188,7 +191,9 @@ struct MetricsHistoryParams {
 
 #[derive(Serialize)]
 struct MetricsSnapshotResponse {
-    recorded_at: DateTime<Utc>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+
+    recorded_at: OffsetDateTime,
     total_users: i64,
     total_repositories: i64,
     total_storage_bytes: i64,
@@ -201,7 +206,7 @@ async fn get_metrics_history(
 ) -> Result<Json<Vec<MetricsSnapshotResponse>>, (StatusCode, Json<ErrorResponse>)> {
     require_super_admin(&user).map_err(|status| (status, Json(ErrorResponse::message("forbidden".to_string()))))?;
     let days = params.days.unwrap_or(30).clamp(1, 365);
-    let since = Utc::now() - chrono::Duration::days(days);
+    let since = OffsetDateTime::now_utc() - time::Duration::days(days);
     let snapshots = state.get_metrics_history.execute(since).await.map_err(|e| application_error_response("failed to get metrics history", e))?;
     Ok(Json(
         snapshots
@@ -350,9 +355,12 @@ struct AdminApiTokenResponse {
     user_id: Uuid,
     username: String,
     label: String,
-    created_at: DateTime<Utc>,
-    last_used_at: Option<DateTime<Utc>>,
-    revoked_at: Option<DateTime<Utc>>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+    created_at: OffsetDateTime,
+    #[serde(with = "artiferris_domain::rfc3339::option")]
+    last_used_at: Option<OffsetDateTime>,
+    #[serde(with = "artiferris_domain::rfc3339::option")]
+    revoked_at: Option<OffsetDateTime>,
 }
 
 #[derive(Deserialize)]
@@ -535,7 +543,8 @@ struct ExportedUserResponse {
     id: Uuid,
     username: String,
     is_super_admin: bool,
-    created_at: DateTime<Utc>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+    created_at: OffsetDateTime,
     email: Option<String>,
 }
 
@@ -562,7 +571,9 @@ struct ExportedPermissionResponse {
 
 #[derive(Serialize)]
 struct ConfigurationExportResponse {
-    exported_at: DateTime<Utc>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+
+    exported_at: OffsetDateTime,
     users: Vec<ExportedUserResponse>,
     repositories: Vec<ExportedRepositoryResponse>,
     permissions: Vec<ExportedPermissionResponse>,
@@ -578,7 +589,7 @@ async fn export_configuration(State(state): State<AppState>, user: AuthUser) -> 
         .execute(AdminAuditEvent::ConfigurationExported { users: export.users.len(), repositories: export.repositories.len(), permissions: export.permissions.len() }, Some(user.id))
         .await
         .map_err(|e| application_error_response("failed to record the configuration export", e))?;
-    let filename = format!("artiferris-config-{}.json", export.exported_at.format("%Y-%m-%d"));
+    let filename = format!("artiferris-config-{}.json", export.exported_at.date());
     let response = ConfigurationExportResponse {
         exported_at: export.exported_at,
         users: export
@@ -681,7 +692,7 @@ mod tests {
     use crate::{build_router, state::AppState};
     use axum::body::{to_bytes, Body};
     use axum::http::Request;
-    use chrono::Utc;
+    use time::OffsetDateTime;
     use artiferris_domain::package_repository::{RepositoryFormat, RepositoryType};
     use artiferris_domain::permission::Role;
     use tower::ServiceExt;
@@ -2309,6 +2320,7 @@ mod tests {
         assert_eq!(response.status(), axum::http::StatusCode::OK);
         let content_disposition = response.headers().get(axum::http::header::CONTENT_DISPOSITION).unwrap().to_str().unwrap().to_string();
         assert!(content_disposition.starts_with("attachment; filename=\"artiferris-config-"), "got {content_disposition}");
+        assert_eq!(content_disposition.len(), "attachment; filename=\"artiferris-config-2026-01-02.json\"".len(), "got {content_disposition}");
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
 
@@ -2356,7 +2368,7 @@ mod tests {
         let app = build_router(state);
 
         let body = serde_json::json!({
-            "users": [{ "id": Uuid::new_v4(), "username": "restored", "is_super_admin": false, "created_at": Utc::now(), "email": null }],
+            "users": [{ "id": Uuid::new_v4(), "username": "restored", "is_super_admin": false, "created_at": artiferris_domain::rfc3339::format(OffsetDateTime::now_utc()), "email": null }],
             "repositories": [{ "id": Uuid::new_v4(), "name": "restored-repo", "format": "npm", "repo_type": "hosted", "remote_url": null, "group_members": [], "quota_bytes": null, "retention_keep_last_n": null }],
             "permissions": [],
             "system_settings": { "max_login_attempts": 10, "login_attempt_window_seconds": 300, "session_ttl_hours": 12 }
@@ -2474,7 +2486,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();

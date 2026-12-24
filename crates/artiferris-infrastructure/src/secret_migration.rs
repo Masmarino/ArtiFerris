@@ -181,7 +181,7 @@ mod tests {
         let user_id = Uuid::new_v4();
         sqlx::query("INSERT INTO users (id, username, password_hash, organization_id) VALUES ($1, 'mfa-user', 'x', $2)").bind(user_id).bind(PUBLIC_ORGANIZATION_ID).execute(pool).await.unwrap();
         let totp = PostgresTotpCredentialRepository::new(pool.clone(), key.to_string());
-        let created_at = chrono::Utc::now();
+        let created_at = time::OffsetDateTime::now_utc();
         totp.begin_enrollment(user_id, "TOTPSEED", created_at).await.unwrap();
         totp.confirm(user_id, created_at, 0).await.unwrap();
         let (ciphertext, nonce) = secret_box::legacy_encrypt("TOTPSEED", key);

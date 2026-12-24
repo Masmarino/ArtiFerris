@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use artiferris_domain::error::DomainError;
 use artiferris_domain::user::{TokenIssuerPort, VerifiedToken};
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
@@ -33,8 +33,8 @@ impl JwtTokenIssuer {
 #[async_trait]
 impl TokenIssuerPort for JwtTokenIssuer {
     fn issue(&self, user_id: Uuid, ttl: Duration) -> Result<String, DomainError> {
-        let now = Utc::now();
-        let claims = Claims { sub: user_id, exp: (now + ttl).timestamp(), iat: now.timestamp(), typ: SESSION_TOKEN_TYPE.to_string() };
+        let now = OffsetDateTime::now_utc();
+        let claims = Claims { sub: user_id, exp: (now + ttl).unix_timestamp(), iat: now.unix_timestamp(), typ: SESSION_TOKEN_TYPE.to_string() };
         encode(&Header::default(), &claims, &EncodingKey::from_secret(&self.key).infra_err()?).infra_err()
     }
 
@@ -44,7 +44,7 @@ impl TokenIssuerPort for JwtTokenIssuer {
             return Err(DomainError::Infrastructure("not a session token".to_string()));
         }
         let issued_at =
-            DateTime::from_timestamp(data.claims.iat, 0).ok_or_else(|| DomainError::Infrastructure("invalid token: bad iat".to_string()))?;
+            OffsetDateTime::from_unix_timestamp(data.claims.iat).map_err(|_| DomainError::Infrastructure("invalid token: bad iat".to_string()))?;
         Ok(VerifiedToken { user_id: data.claims.sub, issued_at })
     }
 }
@@ -64,11 +64,11 @@ mod tests {
     #[test]
     fn a_verified_token_reports_when_it_was_issued() {
         let issuer = JwtTokenIssuer::new("test-secret".to_string());
-        let before = Utc::now();
+        let before = OffsetDateTime::now_utc();
         let token = issuer.issue(Uuid::new_v4(), Duration::hours(12)).unwrap();
         let verified = issuer.verify(&token).unwrap();
         assert!(verified.issued_at >= before - Duration::seconds(1));
-        assert!(verified.issued_at <= Utc::now() + Duration::seconds(1));
+        assert!(verified.issued_at <= OffsetDateTime::now_utc() + Duration::seconds(1));
     }
 
     #[test]
@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn a_token_signed_with_the_raw_secret_instead_of_the_derived_key_is_rejected() {
-        let claims = Claims { sub: Uuid::new_v4(), exp: (Utc::now() + Duration::hours(1)).timestamp(), iat: Utc::now().timestamp(), typ: SESSION_TOKEN_TYPE.to_string() };
+        let claims = Claims { sub: Uuid::new_v4(), exp: (OffsetDateTime::now_utc() + Duration::hours(1)).unix_timestamp(), iat: OffsetDateTime::now_utc().unix_timestamp(), typ: SESSION_TOKEN_TYPE.to_string() };
         let token = encode(&Header::default(), &claims, &EncodingKey::from_secret(b"test-secret").unwrap()).unwrap();
 
         assert!(JwtTokenIssuer::new("test-secret".to_string()).verify(&token).is_err());
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn a_token_with_the_right_key_but_the_wrong_type_is_rejected() {
         let issuer = JwtTokenIssuer::new("test-secret".to_string());
-        let claims = Claims { sub: Uuid::new_v4(), exp: (Utc::now() + Duration::hours(1)).timestamp(), iat: Utc::now().timestamp(), typ: "mfa-pending".to_string() };
+        let claims = Claims { sub: Uuid::new_v4(), exp: (OffsetDateTime::now_utc() + Duration::hours(1)).unix_timestamp(), iat: OffsetDateTime::now_utc().unix_timestamp(), typ: "mfa-pending".to_string() };
         let token = encode(&Header::default(), &claims, &EncodingKey::from_secret(&issuer.key).unwrap()).unwrap();
 
         assert!(issuer.verify(&token).is_err());

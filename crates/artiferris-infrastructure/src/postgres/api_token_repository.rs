@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::api_token::{ApiToken, ApiTokenRepositoryPort, ApiTokenWithOwner};
 use artiferris_domain::audit::SecurityAuditRecord;
 use artiferris_domain::error::DomainError;
@@ -22,10 +22,10 @@ struct TokenRow {
     user_id: Uuid,
     token_hash: String,
     label: String,
-    created_at: DateTime<Utc>,
-    last_used_at: Option<DateTime<Utc>>,
-    revoked_at: Option<DateTime<Utc>>,
-    expires_at: Option<DateTime<Utc>>,
+    created_at: OffsetDateTime,
+    last_used_at: Option<OffsetDateTime>,
+    revoked_at: Option<OffsetDateTime>,
+    expires_at: Option<OffsetDateTime>,
 }
 
 impl From<TokenRow> for ApiToken {
@@ -48,10 +48,10 @@ struct TokenWithOwnerRow {
     user_id: Uuid,
     token_hash: String,
     label: String,
-    created_at: DateTime<Utc>,
-    last_used_at: Option<DateTime<Utc>>,
-    revoked_at: Option<DateTime<Utc>>,
-    expires_at: Option<DateTime<Utc>>,
+    created_at: OffsetDateTime,
+    last_used_at: Option<OffsetDateTime>,
+    revoked_at: Option<OffsetDateTime>,
+    expires_at: Option<OffsetDateTime>,
     owner_username: String,
     owner_organization_id: Uuid,
     owner_is_super_admin: bool,
@@ -146,7 +146,7 @@ impl ApiTokenRepositoryPort for PostgresApiTokenRepository {
         Ok(row.map(ApiToken::from))
     }
 
-    async fn touch_last_used_at(&self, id: Uuid, used_at: DateTime<Utc>) -> Result<(), DomainError> {
+    async fn touch_last_used_at(&self, id: Uuid, used_at: OffsetDateTime) -> Result<(), DomainError> {
         sqlx::query!("UPDATE api_tokens SET last_used_at = $2 WHERE id = $1", id, used_at)
             .execute(&self.pool)
             .await
@@ -187,7 +187,7 @@ mod tests {
             user_id,
             token_hash: "hash-1".into(),
             label: "laptop".into(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
             last_used_at: None,
             revoked_at: None,
             expires_at: None,
@@ -335,7 +335,7 @@ mod tests {
             let mut token = sample(owner);
             token.id = Uuid::new_v4();
             token.token_hash = format!("hash-{i}");
-            token.created_at = chrono::Utc::now() - chrono::Duration::minutes(10 - i);
+            token.created_at = time::OffsetDateTime::now_utc() - time::Duration::minutes(10 - i);
             ids.push(token.id);
             repo.insert(&token).await.unwrap();
         }

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 
 use crate::error::DomainError;
 use uuid::Uuid;
@@ -95,7 +95,7 @@ pub struct CatalogEntry {
     pub keywords: Vec<String>,
     /// The latest version (npm) or the most recently updated tag (Docker).
     pub latest: Option<String>,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: OffsetDateTime,
     /// Downloads over the last seven days: indicative, and never a count of who downloaded.
     pub downloads_7d: i64,
     /// `None` when the search had no text, so nothing was matched against.
@@ -167,7 +167,7 @@ pub enum SitemapTarget {
 pub struct SitemapEntry {
     pub owner: OwnerRef,
     pub target: SitemapTarget,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: OffsetDateTime,
 }
 
 /// Read-only view over what anyone may see without authenticating. Implementations must enforce

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -35,7 +35,8 @@ pub trait DockerImageScannerPort: Send + Sync {
 pub struct DockerImageScanResult {
     pub id: Uuid,
     pub docker_manifest_id: Uuid,
-    pub scanned_at: DateTime<Utc>,
+    #[serde(with = "crate::rfc3339")]
+    pub scanned_at: OffsetDateTime,
     pub vulnerabilities: Vec<DockerVulnerability>,
 }
 

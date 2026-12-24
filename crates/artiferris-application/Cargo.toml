@@ -13,7 +13,7 @@ async-trait = "0.1"
 futures = "0.3"
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
-chrono = { version = "0.4", features = ["serde"] }
+time = "0.3"
 sha1 = "0.11.0"
 sha2 = "0.11.0"
 base64 = "0.23.1"
@@ -32,5 +32,5 @@ openssl = { version = "0.10.81", features = ["vendored"] }
 
 [dev-dependencies]
 artiferris-infrastructure = { path = "../artiferris-infrastructure" }
-sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "migrate", "macros", "json"] }
+sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "time", "migrate", "macros", "json"] }
 tempfile = "3"

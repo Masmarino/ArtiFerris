@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::error::DomainError;
 use crate::error_ext::InfraErr;
 use artiferris_domain::mfa::{TotpCredential, TotpCredentialPort};
@@ -46,7 +46,7 @@ impl TotpCredentialPort for PostgresTotpCredentialRepository {
         Ok(Some(TotpCredential { user_id: row.user_id, secret, confirmed: row.confirmed, last_used_step: row.last_used_step, created_at: row.created_at }))
     }
 
-    async fn begin_enrollment(&self, user_id: Uuid, secret: &str, created_at: DateTime<Utc>) -> Result<bool, DomainError> {
+    async fn begin_enrollment(&self, user_id: Uuid, secret: &str, created_at: OffsetDateTime) -> Result<bool, DomainError> {
         let (encrypted_secret, secret_nonce) = secret_box::seal(secret, &self.secrets_encryption_key, secret_box::TOTP_SEED);
         // The WHERE on the conflict branch is what keeps a confirmed credential from being replaced.
         let result = sqlx::query!(
@@ -67,7 +67,7 @@ impl TotpCredentialPort for PostgresTotpCredentialRepository {
         Ok(result.rows_affected() > 0)
     }
 
-    async fn confirm(&self, user_id: Uuid, enrollment_created_at: DateTime<Utc>, step: i64) -> Result<bool, DomainError> {
+    async fn confirm(&self, user_id: Uuid, enrollment_created_at: OffsetDateTime, step: i64) -> Result<bool, DomainError> {
         let result = sqlx::query!(
             "UPDATE totp_credentials SET confirmed = true, last_used_step = $3 WHERE user_id = $1 AND created_at = $2 AND NOT confirmed",
             user_id,
@@ -115,8 +115,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(),
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: None,
         };
         users.insert(&user).await.unwrap();
@@ -125,8 +125,8 @@ mod tests {
 
     const SECRET: &str = "JBSWY3DPEHPK3PXP";
 
-    async fn enrolled(repo: &PostgresTotpCredentialRepository, user_id: Uuid) -> DateTime<Utc> {
-        let created_at = Utc::now();
+    async fn enrolled(repo: &PostgresTotpCredentialRepository, user_id: Uuid) -> OffsetDateTime {
+        let created_at = OffsetDateTime::now_utc();
         assert!(repo.begin_enrollment(user_id, SECRET, created_at).await.unwrap());
         repo.get(user_id).await.unwrap().unwrap().created_at
     }
@@ -142,7 +142,7 @@ mod tests {
     async fn enrolling_then_getting_round_trips_including_the_secret(pool: sqlx::PgPool) {
         let user_id = seed_user(&pool).await;
         let repo = PostgresTotpCredentialRepository::new(pool, "jwt-secret".to_string());
-        let created_at = Utc::now();
+        let created_at = OffsetDateTime::now_utc();
 
         assert!(repo.begin_enrollment(user_id, SECRET, created_at).await.unwrap());
 
@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(found.secret, SECRET);
         assert!(!found.confirmed);
         assert_eq!(found.last_used_step, None);
-        assert_eq!(found.created_at.timestamp_micros(), created_at.timestamp_micros());
+        assert_eq!(found.created_at.unix_timestamp_nanos() / 1_000, created_at.unix_timestamp_nanos() / 1_000);
     }
 
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
@@ -159,7 +159,7 @@ mod tests {
         let repo = PostgresTotpCredentialRepository::new(pool, "jwt-secret".to_string());
         enrolled(&repo, user_id).await;
 
-        assert!(repo.begin_enrollment(user_id, "MFRGGZDFMZTWQ2LK", Utc::now()).await.unwrap());
+        assert!(repo.begin_enrollment(user_id, "MFRGGZDFMZTWQ2LK", OffsetDateTime::now_utc()).await.unwrap());
 
         assert_eq!(repo.get(user_id).await.unwrap().unwrap().secret, "MFRGGZDFMZTWQ2LK");
     }
@@ -171,7 +171,7 @@ mod tests {
         let created_at = enrolled(&repo, user_id).await;
         assert!(repo.confirm(user_id, created_at, 7).await.unwrap());
 
-        assert!(!repo.begin_enrollment(user_id, "MFRGGZDFMZTWQ2LK", Utc::now()).await.unwrap());
+        assert!(!repo.begin_enrollment(user_id, "MFRGGZDFMZTWQ2LK", OffsetDateTime::now_utc()).await.unwrap());
 
         let found = repo.get(user_id).await.unwrap().unwrap();
         assert!(found.confirmed, "the confirmed factor must survive a racing enrol");
@@ -184,7 +184,7 @@ mod tests {
         let user_id = seed_user(&pool).await;
         let repo = PostgresTotpCredentialRepository::new(pool, "jwt-secret".to_string());
         let first_attempt = enrolled(&repo, user_id).await;
-        repo.begin_enrollment(user_id, "MFRGGZDFMZTWQ2LK", first_attempt + chrono::Duration::seconds(1)).await.unwrap();
+        repo.begin_enrollment(user_id, "MFRGGZDFMZTWQ2LK", first_attempt + time::Duration::seconds(1)).await.unwrap();
 
         assert!(!repo.confirm(user_id, first_attempt, 7).await.unwrap(), "a confirm for a replaced attempt must not confirm the new secret");
 

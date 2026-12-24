@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
+use time::OffsetDateTime;
 use tokio::sync::Semaphore;
 use artiferris_domain::error::DomainError;
 use artiferris_domain::npm_audit::{parse_advisories, DependencyAuditFinding, DependencyAuditRepositoryPort, DependencyAuditResult, NpmAuditPort};
@@ -206,7 +206,7 @@ impl ScanDependencyTreeUseCase {
         let result = DependencyAuditResult {
             id: Uuid::new_v4(),
             npm_package_version_id: root_version.id,
-            scanned_at: Utc::now(),
+            scanned_at: OffsetDateTime::now_utc(),
             packages_scanned: visited.len() as i32,
             truncated,
             findings,
@@ -365,7 +365,7 @@ mod tests {
 
         async fn seed_root(&self, manifest: serde_json::Value) -> Uuid {
             let package =
-                NpmPackage { id: Uuid::new_v4(), package_repository_id: self.repository_id, name: self.name.clone(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+                NpmPackage { id: Uuid::new_v4(), package_repository_id: self.repository_id, name: self.name.clone(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
             self.packages.create_package(&package).await.unwrap();
             let version_id = Uuid::new_v4();
             self.packages
@@ -381,7 +381,7 @@ mod tests {
                     deprecated: false,
                     deprecated_message: None,
                     published_by: None,
-                    published_at: Utc::now(),
+                    published_at: OffsetDateTime::now_utc(),
                     origin: NpmPackageOrigin::Local,
                 })
                 .await
@@ -607,7 +607,7 @@ mod tests {
     async fn a_dependency_this_repository_publishes_itself_is_never_looked_up_on_the_public_registry() {
         let h = Harness::new();
         h.seed_root(manifest_with_deps(&[("corp-internal", "^1.0.0")])).await;
-        let internal = NpmPackage { id: Uuid::new_v4(), package_repository_id: h.repository_id, name: NpmPackageName::parse("corp-internal").unwrap(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+        let internal = NpmPackage { id: Uuid::new_v4(), package_repository_id: h.repository_id, name: NpmPackageName::parse("corp-internal").unwrap(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         h.packages.create_package(&internal).await.unwrap();
         h.remote.set_package("corp-internal", packument(&[("1.0.0", serde_json::json!({}))]));
 

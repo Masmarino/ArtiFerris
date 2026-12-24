@@ -16,7 +16,7 @@ serde_json = "1"
 tracing = "0.1"
 futures-util = "0.3"
 uuid = { version = "1", features = ["v4", "serde"] }
-chrono = { version = "0.4", features = ["serde"] }
+time = "0.3"
 # `axum::extract::Query` (backed by `serde_urlencoded`) does not collect
 # repeated query keys into a `Vec` field the way form data with `[]`-style
 # keys does — a real `docker`/containerd client sending two `scope=...`

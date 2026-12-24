@@ -82,7 +82,7 @@ const PRUNE_AUDIT_EVENTS: &str = "DELETE FROM domain_events WHERE id IN (\
 
 #[async_trait]
 impl AuditRetentionPort for PostgresEventPublisher {
-    async fn delete_audit_events_before(&self, cutoff: chrono::DateTime<chrono::Utc>, limit: i64) -> Result<u64, EventStoreError> {
+    async fn delete_audit_events_before(&self, cutoff: time::OffsetDateTime, limit: i64) -> Result<u64, EventStoreError> {
         let result = sqlx::query(PRUNE_AUDIT_EVENTS)
         .bind(cutoff)
         .bind(limit)
@@ -330,7 +330,7 @@ mod tests {
         }
         let publisher = PostgresEventPublisher::new(pool.clone());
 
-        let removed = publisher.delete_audit_events_before(chrono::Utc::now() - chrono::Duration::days(365), 100).await.unwrap();
+        let removed = publisher.delete_audit_events_before(time::OffsetDateTime::now_utc() - time::Duration::days(365), 100).await.unwrap();
 
         assert_eq!(removed, 2);
         assert_eq!(remaining(&pool, "Security").await, 1);
@@ -347,7 +347,7 @@ mod tests {
         }
         let publisher = PostgresEventPublisher::new(pool.clone());
 
-        let removed = publisher.delete_audit_events_before(chrono::Utc::now() - chrono::Duration::days(365), 2).await.unwrap();
+        let removed = publisher.delete_audit_events_before(time::OffsetDateTime::now_utc() - time::Duration::days(365), 2).await.unwrap();
 
         assert_eq!(removed, 2);
         let oldest_left: i64 = sqlx::query_scalar("SELECT extract(day FROM now() - min(occurred_at))::bigint FROM domain_events").fetch_one(&pool).await.unwrap();
@@ -397,7 +397,7 @@ mod tests {
         assert_eq!(event_types, vec!["PackageRepositoryCreated", "PermissionGranted"]);
     }
 
-    async fn insert_event_at(pool: &PgPool, organization_id: Option<Uuid>, event_type: &str, occurred_at: chrono::DateTime<chrono::Utc>) {
+    async fn insert_event_at(pool: &PgPool, organization_id: Option<Uuid>, event_type: &str, occurred_at: time::OffsetDateTime) {
         sqlx::query(
             "INSERT INTO domain_events (aggregate_type, aggregate_id, event_type, payload, version, occurred_at, organization_id) \
              VALUES ('Admin', $1, $2, '{}'::jsonb, 1, $3, $4)",
@@ -414,14 +414,14 @@ mod tests {
     #[sqlx::test]
     async fn a_small_organizations_events_are_not_pushed_out_by_a_busy_one(pool: sqlx::PgPool) {
         let (quiet, busy) = (Uuid::new_v4(), Uuid::new_v4());
-        let start = chrono::Utc::now() - chrono::Duration::hours(1);
+        let start = time::OffsetDateTime::now_utc() - time::Duration::hours(1);
         for offset in 0..3 {
-            insert_event_at(&pool, Some(quiet), "UserInvited", start + chrono::Duration::seconds(offset)).await;
+            insert_event_at(&pool, Some(quiet), "UserInvited", start + time::Duration::seconds(offset)).await;
         }
         for offset in 0..250 {
-            insert_event_at(&pool, Some(busy), "UserInvited", start + chrono::Duration::minutes(1) + chrono::Duration::seconds(offset)).await;
+            insert_event_at(&pool, Some(busy), "UserInvited", start + time::Duration::minutes(1) + time::Duration::seconds(offset)).await;
         }
-        insert_event_at(&pool, None, "ConfigurationExported", start + chrono::Duration::minutes(30)).await;
+        insert_event_at(&pool, None, "ConfigurationExported", start + time::Duration::minutes(30)).await;
         let publisher = PostgresEventPublisher::new(pool);
 
         let quiet_page = publisher.query_audit_log(AuditQueryFilter { organization_id: Some(quiet), ..Default::default() }).await.unwrap();
@@ -453,12 +453,12 @@ mod tests {
     #[sqlx::test]
     async fn pages_walk_the_log_newest_first_without_gaps_or_repeats_across_equal_timestamps(pool: sqlx::PgPool) {
         let organization_id = Uuid::new_v4();
-        let same_instant = chrono::Utc::now() - chrono::Duration::minutes(5);
+        let same_instant = time::OffsetDateTime::now_utc() - time::Duration::minutes(5);
         for _ in 0..12 {
             insert_event_at(&pool, Some(organization_id), "UserInvited", same_instant).await;
         }
         for offset in 1..=13 {
-            insert_event_at(&pool, Some(organization_id), "UserDeleted", same_instant + chrono::Duration::seconds(offset)).await;
+            insert_event_at(&pool, Some(organization_id), "UserDeleted", same_instant + time::Duration::seconds(offset)).await;
         }
         let publisher = PostgresEventPublisher::new(pool);
 
@@ -487,7 +487,7 @@ mod tests {
     #[sqlx::test]
     async fn a_page_exactly_as_long_as_the_limit_has_no_next_cursor(pool: sqlx::PgPool) {
         for offset in 0..10 {
-            insert_event_at(&pool, None, "UserInvited", chrono::Utc::now() - chrono::Duration::seconds(offset)).await;
+            insert_event_at(&pool, None, "UserInvited", time::OffsetDateTime::now_utc() - time::Duration::seconds(offset)).await;
         }
         let publisher = PostgresEventPublisher::new(pool);
 
@@ -500,7 +500,7 @@ mod tests {
     #[sqlx::test]
     async fn the_page_size_is_capped(pool: sqlx::PgPool) {
         for offset in 0..205 {
-            insert_event_at(&pool, None, "UserInvited", chrono::Utc::now() - chrono::Duration::seconds(offset)).await;
+            insert_event_at(&pool, None, "UserInvited", time::OffsetDateTime::now_utc() - time::Duration::seconds(offset)).await;
         }
         let publisher = PostgresEventPublisher::new(pool);
 
@@ -581,12 +581,12 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        insert_event_at(&pool, None, "UserInvited", chrono::Utc::now() - chrono::Duration::days(500)).await;
+        insert_event_at(&pool, None, "UserInvited", time::OffsetDateTime::now_utc() - time::Duration::days(500)).await;
         sqlx::query("ANALYZE domain_events").execute(&pool).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
         sqlx::query("SET enable_seqscan = off").execute(&mut *connection).await.unwrap();
 
-        let plan: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN {PRUNE_AUDIT_EVENTS}"))).bind(chrono::Utc::now() - chrono::Duration::days(365)).bind(5_000_i64).fetch_all(&mut *connection).await.unwrap();
+        let plan: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN {PRUNE_AUDIT_EVENTS}"))).bind(time::OffsetDateTime::now_utc() - time::Duration::days(365)).bind(5_000_i64).fetch_all(&mut *connection).await.unwrap();
 
         let plan = plan.into_iter().map(|(line,)| line).collect::<Vec<_>>().join("\n");
         assert!(plan.contains("domain_events_audit_occurred_at_idx"), "{plan}");

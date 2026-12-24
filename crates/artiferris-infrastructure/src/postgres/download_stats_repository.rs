@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use artiferris_domain::download_stats::{DownloadCount, DownloadStatsPort, RECENT_WINDOW_DAYS};
 use artiferris_domain::error::DomainError;
 use artiferris_domain::package_repository::RepositoryFormat;
-use chrono::NaiveDate;
+use time::Date;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -32,12 +32,12 @@ impl DownloadStatsPort for PostgresDownloadStats {
             return Ok(());
         }
         // One statement cannot touch the same row twice, so a repeated key is summed first.
-        let mut merged: std::collections::HashMap<(NaiveDate, Uuid, RepositoryFormat, &str), i64> = std::collections::HashMap::new();
+        let mut merged: std::collections::HashMap<(Date, Uuid, RepositoryFormat, &str), i64> = std::collections::HashMap::new();
         for c in counts {
             *merged.entry((c.day, c.repository_id, c.format, c.name.as_str())).or_insert(0) += c.downloads;
         }
         let counts: Vec<DownloadCount> = merged.into_iter().map(|((day, repository_id, format, name), downloads)| DownloadCount { day, repository_id, format, name: name.to_string(), downloads }).collect();
-        let days: Vec<NaiveDate> = counts.iter().map(|c| c.day).collect();
+        let days: Vec<Date> = counts.iter().map(|c| c.day).collect();
         let repositories: Vec<Uuid> = counts.iter().map(|c| c.repository_id).collect();
         let kinds: Vec<&str> = counts.iter().map(|c| kind(c.format)).collect();
         let names: Vec<&str> = counts.iter().map(|c| c.name.as_str()).collect();
@@ -77,14 +77,14 @@ impl DownloadStatsPort for PostgresDownloadStats {
         Ok(total)
     }
 
-    async fn prune_before(&self, day: NaiveDate) -> Result<u64, DomainError> {
+    async fn prune_before(&self, day: Date) -> Result<u64, DomainError> {
         Ok(sqlx::query("DELETE FROM download_stats WHERE day < $1").bind(day).execute(&self.pool).await.infra_err()?.rows_affected())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use chrono::{Duration, Utc};
+    use time::{Duration, OffsetDateTime};
 
     use super::*;
 
@@ -103,7 +103,7 @@ mod tests {
     }
 
     fn count(repository_id: Uuid, name: &str, days_ago: i64, downloads: i64) -> DownloadCount {
-        DownloadCount { day: Utc::now().date_naive() - Duration::days(days_ago), repository_id, format: RepositoryFormat::Npm, name: name.to_string(), downloads }
+        DownloadCount { day: OffsetDateTime::now_utc().date() - Duration::days(days_ago), repository_id, format: RepositoryFormat::Npm, name: name.to_string(), downloads }
     }
 
     #[sqlx::test]
@@ -167,7 +167,7 @@ mod tests {
         let stats = PostgresDownloadStats::new(pool.clone());
         stats.add_batch(&[count(repo, "pkg", 0, 1), count(repo, "pkg", 400, 1), count(repo, "pkg", 500, 1)]).await.unwrap();
 
-        let removed = stats.prune_before(Utc::now().date_naive() - Duration::days(396)).await.unwrap();
+        let removed = stats.prune_before(OffsetDateTime::now_utc().date() - Duration::days(396)).await.unwrap();
 
         assert_eq!(removed, 2);
         assert_eq!(stats.downloads_last_7_days(repo, RepositoryFormat::Npm, "pkg").await.unwrap(), 1);

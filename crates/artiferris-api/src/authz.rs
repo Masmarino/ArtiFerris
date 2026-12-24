@@ -152,10 +152,10 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use artiferris_domain::package_repository::{RepositoryFormat, RepositoryType};
-    use chrono::Utc;
+    use time::OffsetDateTime;
 
     fn user(is_super_admin: bool, is_organization_admin: bool, organization_id: Uuid) -> AuthUser {
-        AuthUser { id: Uuid::new_v4(), username: "test".to_string(), is_super_admin, is_organization_admin, organization_id, created_at: Utc::now() }
+        AuthUser { id: Uuid::new_v4(), username: "test".to_string(), is_super_admin, is_organization_admin, organization_id, created_at: OffsetDateTime::now_utc() }
     }
 
     fn test_config() -> Config {

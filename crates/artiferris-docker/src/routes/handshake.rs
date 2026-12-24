@@ -75,7 +75,7 @@ fn merge_scopes(raw_scopes: &[String]) -> Option<String> {
 }
 
 fn token_body(token: &str) -> serde_json::Value {
-    json!({ "token": token, "access_token": token, "expires_in": DOCKER_ACCESS_TOKEN_TTL_SECONDS, "issued_at": chrono::Utc::now().to_rfc3339() })
+    json!({ "token": token, "access_token": token, "expires_in": DOCKER_ACCESS_TOKEN_TTL_SECONDS, "issued_at": artiferris_domain::rfc3339::format(time::OffsetDateTime::now_utc()) })
 }
 
 async fn issue_token(

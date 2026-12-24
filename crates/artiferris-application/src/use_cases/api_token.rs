@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use base64::Engine;
-use chrono::Utc;
+use time::OffsetDateTime;
 use artiferris_domain::api_token::{ApiToken, ApiTokenRepositoryPort};
 use rand::Rng;
 use sha2::{Digest, Sha256};
@@ -20,9 +20,9 @@ pub fn hash_api_token(plaintext: &str) -> String {
 }
 
 /// For a caller who just re-entered their password.
-const REAUTHENTICATED_API_TOKEN_TTL: chrono::Duration = chrono::Duration::days(365);
+const REAUTHENTICATED_API_TOKEN_TTL: time::Duration = time::Duration::days(365);
 /// For a caller holding only a session, which a stolen or leftover browser tab also is.
-const SESSION_ONLY_API_TOKEN_TTL: chrono::Duration = chrono::Duration::days(7);
+const SESSION_ONLY_API_TOKEN_TTL: time::Duration = time::Duration::days(7);
 pub const MAX_ACTIVE_API_TOKENS_PER_USER: usize = 50;
 pub const MAX_API_TOKEN_LABEL_LEN: usize = 100;
 
@@ -46,7 +46,7 @@ impl CreateApiTokenUseCase {
         self.create(user_id, label, REAUTHENTICATED_API_TOKEN_TTL).await
     }
 
-    async fn create(&self, user_id: Uuid, label: &str, ttl: chrono::Duration) -> Result<(Uuid, String), ApplicationError> {
+    async fn create(&self, user_id: Uuid, label: &str, ttl: time::Duration) -> Result<(Uuid, String), ApplicationError> {
         if label.chars().count() > MAX_API_TOKEN_LABEL_LEN {
             return Err(ApplicationError::ApiTokenLabelTooLong);
         }
@@ -54,7 +54,7 @@ impl CreateApiTokenUseCase {
             return Err(ApplicationError::ApiTokenLimitReached);
         }
         let plaintext = generate_api_token();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         let token = ApiToken {
             id: Uuid::new_v4(),
             user_id,
@@ -134,14 +134,14 @@ mod tests {
         async fn find_by_hash(&self, token_hash: &str) -> Result<Option<artiferris_domain::api_token::ApiToken>, artiferris_domain::error::DomainError> {
             Ok(self.tokens.lock().unwrap().values().find(|t| t.token_hash == token_hash).cloned())
         }
-        async fn touch_last_used_at(&self, id: Uuid, used_at: chrono::DateTime<chrono::Utc>) -> Result<(), artiferris_domain::error::DomainError> {
+        async fn touch_last_used_at(&self, id: Uuid, used_at: time::OffsetDateTime) -> Result<(), artiferris_domain::error::DomainError> {
             if let Some(t) = self.tokens.lock().unwrap().get_mut(&id) { t.last_used_at = Some(used_at); }
             Ok(())
         }
         async fn revoke(&self, id: Uuid, user_id: Uuid) -> Result<bool, artiferris_domain::error::DomainError> {
             if let Some(t) = self.tokens.lock().unwrap().get_mut(&id) {
                 if t.user_id == user_id {
-                    t.revoked_at = Some(chrono::Utc::now());
+                    t.revoked_at = Some(time::OffsetDateTime::now_utc());
                     return Ok(true);
                 }
             }
@@ -149,7 +149,7 @@ mod tests {
         }
         async fn revoke_any(&self, id: Uuid, _audit: Option<&artiferris_domain::audit::SecurityAuditRecord>) -> Result<(), artiferris_domain::error::DomainError> {
             if let Some(t) = self.tokens.lock().unwrap().get_mut(&id) {
-                t.revoked_at = Some(chrono::Utc::now());
+                t.revoked_at = Some(time::OffsetDateTime::now_utc());
             }
             Ok(())
         }
@@ -193,7 +193,7 @@ mod tests {
         let stored = tokens.list_for_user(user_id).await.unwrap();
         let token = stored.iter().find(|t| t.id == id).unwrap();
         assert!(token.expires_at.is_some(), "a newly created token must have an expiry set");
-        assert!(token.expires_at.unwrap() > Utc::now(), "a freshly created token's expiry must be in the future");
+        assert!(token.expires_at.unwrap() > OffsetDateTime::now_utc(), "a freshly created token's expiry must be in the future");
     }
 
     #[tokio::test]
@@ -228,8 +228,8 @@ mod tests {
         use_case.execute(user_id, "laptop").await.unwrap();
 
         let expires_at = tokens.list_for_user(user_id).await.unwrap()[0].expires_at.unwrap();
-        assert!(expires_at <= Utc::now() + chrono::Duration::days(7) + chrono::Duration::minutes(1));
-        assert!(expires_at > Utc::now() + chrono::Duration::days(6));
+        assert!(expires_at <= OffsetDateTime::now_utc() + time::Duration::days(7) + time::Duration::minutes(1));
+        assert!(expires_at > OffsetDateTime::now_utc() + time::Duration::days(6));
     }
 
     #[tokio::test]
@@ -241,7 +241,7 @@ mod tests {
         use_case.execute_reauthenticated(user_id, "ci").await.unwrap();
 
         let expires_at = tokens.list_for_user(user_id).await.unwrap()[0].expires_at.unwrap();
-        assert!(expires_at > Utc::now() + chrono::Duration::days(364));
+        assert!(expires_at > OffsetDateTime::now_utc() + time::Duration::days(364));
     }
 
     #[tokio::test]

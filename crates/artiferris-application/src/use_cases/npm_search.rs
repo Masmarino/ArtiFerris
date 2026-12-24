@@ -24,14 +24,14 @@ mod tests {
     use super::*;
     use crate::use_cases::npm_test_support::FakePackages;
     use artiferris_domain::npm_package::NpmPackageName;
-    use chrono::Utc;
+    use time::OffsetDateTime;
 
     #[tokio::test]
     async fn searching_finds_a_package_by_name_substring() {
         let packages = Arc::new(FakePackages::new());
         let repository_id = Uuid::new_v4();
         let name = NpmPackageName::parse("left-pad").unwrap();
-        packages.create_package(&NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None }).await.unwrap();
+        packages.create_package(&NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None }).await.unwrap();
 
         let use_case = SearchNpmPackagesUseCase::new(packages);
         let results = use_case.execute(repository_id, "left", 20).await.unwrap();

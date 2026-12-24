@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use artiferris_domain::error::DomainError;
 use artiferris_domain::user::{TokenIssuerPort, VerifiedToken};
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
@@ -38,8 +38,8 @@ impl TokenIssuerPort for JwtMfaPendingTokenIssuer {
     // `ttl` is ignored: an mfa-pending token is a short-lived proof that the password was verified, with its own fixed
     // 5-minute lifetime.
     fn issue(&self, user_id: Uuid, _ttl: Duration) -> Result<String, DomainError> {
-        let now = Utc::now();
-        let claims = Claims { sub: user_id, exp: (now + self.ttl).timestamp(), iat: now.timestamp(), typ: MFA_PENDING_TOKEN_TYPE.to_string(), jti: Uuid::new_v4() };
+        let now = OffsetDateTime::now_utc();
+        let claims = Claims { sub: user_id, exp: (now + self.ttl).unix_timestamp(), iat: now.unix_timestamp(), typ: MFA_PENDING_TOKEN_TYPE.to_string(), jti: Uuid::new_v4() };
         encode(&Header::default(), &claims, &EncodingKey::from_secret(&self.key).infra_err()?).infra_err()
     }
 
@@ -49,7 +49,7 @@ impl TokenIssuerPort for JwtMfaPendingTokenIssuer {
             return Err(DomainError::Infrastructure("not an mfa-pending token".to_string()));
         }
         let issued_at =
-            DateTime::from_timestamp(data.claims.iat, 0).ok_or_else(|| DomainError::Infrastructure("invalid token: bad iat".to_string()))?;
+            OffsetDateTime::from_unix_timestamp(data.claims.iat).map_err(|_| DomainError::Infrastructure("invalid token: bad iat".to_string()))?;
         Ok(VerifiedToken { user_id: data.claims.sub, issued_at })
     }
 }
@@ -106,8 +106,8 @@ mod tests {
     fn a_token_signed_with_the_raw_secret_instead_of_the_derived_key_is_rejected() {
         let claims = Claims {
             sub: Uuid::new_v4(),
-            exp: (Utc::now() + Duration::minutes(5)).timestamp(),
-            iat: Utc::now().timestamp(),
+            exp: (OffsetDateTime::now_utc() + Duration::minutes(5)).unix_timestamp(),
+            iat: OffsetDateTime::now_utc().unix_timestamp(),
             typ: MFA_PENDING_TOKEN_TYPE.to_string(),
             jti: Uuid::new_v4(),
         };
@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn a_token_with_the_right_key_but_the_wrong_type_is_rejected() {
         let issuer = JwtMfaPendingTokenIssuer::new("test-secret".to_string());
-        let claims = Claims { sub: Uuid::new_v4(), exp: (Utc::now() + Duration::minutes(5)).timestamp(), iat: Utc::now().timestamp(), typ: "session".to_string(), jti: Uuid::new_v4() };
+        let claims = Claims { sub: Uuid::new_v4(), exp: (OffsetDateTime::now_utc() + Duration::minutes(5)).unix_timestamp(), iat: OffsetDateTime::now_utc().unix_timestamp(), typ: "session".to_string(), jti: Uuid::new_v4() };
         let token = encode(&Header::default(), &claims, &EncodingKey::from_secret(&issuer.key).unwrap()).unwrap();
 
         assert!(issuer.verify(&token).is_err());

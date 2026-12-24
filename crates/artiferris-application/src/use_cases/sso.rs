@@ -67,14 +67,14 @@ impl ProvisionSsoUserUseCase {
                     is_super_admin: false,
                     is_organization_admin: false,
                     organization_id,
-                    created_at: chrono::Utc::now(),
-                    tokens_valid_after: chrono::Utc::now(),
+                    created_at: time::OffsetDateTime::now_utc(),
+                    tokens_valid_after: time::OffsetDateTime::now_utc(),
                     email: Some(identity.email.clone()),
                 };
                 match self.security.insert_with_verified_email(&user).await {
                     Ok(()) => {
                         let settings = self.system_settings.get(organization_id).await?;
-                        return Ok(self.tokens.issue(user.id, chrono::Duration::hours(settings.session_ttl_hours as i64))?);
+                        return Ok(self.tokens.issue(user.id, time::Duration::hours(settings.session_ttl_hours as i64))?);
                     }
                     // A parallel first login for the same person got there first: link to what it created.
                     Err(taken @ (DomainError::EmailTaken | DomainError::UsernameTaken)) => {
@@ -104,7 +104,7 @@ impl ProvisionSsoUserUseCase {
             return Err(ApplicationError::InvalidCredentials);
         }
         let settings = self.system_settings.get(organization_id).await?;
-        Ok(Some(self.tokens.issue(existing.id, chrono::Duration::hours(settings.session_ttl_hours as i64))?))
+        Ok(Some(self.tokens.issue(existing.id, time::Duration::hours(settings.session_ttl_hours as i64))?))
     }
 }
 
@@ -143,7 +143,7 @@ mod tests {
     impl UserSecurityPort for FakeUsers {
         async fn revoke_sessions(&self, id: Uuid, _audit: Option<&artiferris_domain::audit::AuditRecord>) -> Result<(), DomainError> {
             if let Some(user) = self.users.lock().unwrap().get_mut(&id) {
-                user.tokens_valid_after = chrono::Utc::now();
+                user.tokens_valid_after = time::OffsetDateTime::now_utc();
             }
             Ok(())
         }
@@ -260,12 +260,12 @@ mod tests {
 
     #[async_trait]
     impl TokenIssuerPort for FakeTokenIssuer {
-        fn issue(&self, user_id: Uuid, _ttl: chrono::Duration) -> Result<String, DomainError> {
+        fn issue(&self, user_id: Uuid, _ttl: time::Duration) -> Result<String, DomainError> {
             Ok(format!("token:{user_id}"))
         }
         fn verify(&self, token: &str) -> Result<artiferris_domain::user::VerifiedToken, DomainError> {
             let user_id = token.strip_prefix("token:").and_then(|s| Uuid::parse_str(s).ok()).ok_or_else(|| DomainError::InvalidUsername("bad token".to_string()))?;
-            Ok(artiferris_domain::user::VerifiedToken { user_id, issued_at: chrono::Utc::now() })
+            Ok(artiferris_domain::user::VerifiedToken { user_id, issued_at: time::OffsetDateTime::now_utc() })
         }
     }
 
@@ -395,8 +395,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: organization_a,
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: Some("florian@corp.example".to_string()),
         };
         let existing_id = existing.id;
@@ -422,8 +422,8 @@ mod tests {
             is_super_admin: true,
             is_organization_admin: false,
             organization_id,
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: Some("florian@corp.example".to_string()),
         };
         let users = Arc::new(FakeUsers::seeded(vec![existing]));
@@ -445,8 +445,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: true,
             organization_id,
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: Some("florian@corp.example".to_string()),
         };
         let users = Arc::new(FakeUsers::seeded(vec![existing]));
@@ -470,7 +470,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -481,7 +481,7 @@ mod tests {
                 display_name: "Globex".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -496,8 +496,8 @@ mod tests {
                 is_super_admin: true,
                 is_organization_admin: false,
                 organization_id: organization_a,
-                created_at: chrono::Utc::now(),
-                tokens_valid_after: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
+                tokens_valid_after: time::OffsetDateTime::now_utc(),
                 email: Some("root@acme.example".to_string()),
             })
             .await
@@ -546,7 +546,7 @@ mod tests {
                 display_name: "Acme".to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();
@@ -584,8 +584,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: Uuid::new_v4(),
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: Some("someone-else@corp.example".to_string()),
         };
         let users = Arc::new(FakeUsers::seeded(vec![existing]));
@@ -606,8 +606,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id,
-            created_at: chrono::Utc::now(),
-            tokens_valid_after: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
+            tokens_valid_after: time::OffsetDateTime::now_utc(),
             email: Some(email.to_string()),
         }
     }

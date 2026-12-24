@@ -233,7 +233,7 @@ impl SeoPageUseCase {
             "description": description,
             "inLanguage": language.as_str(),
             "url": format!("{}{canonical_path}", self.base_url),
-            "dateModified": entry.updated_at.to_rfc3339(),
+            "dateModified": artiferris_domain::rfc3339::format(entry.updated_at),
             "author": { "@type": author_type, "name": entry.owner.display_name },
         });
         if entry.format == RepositoryFormat::Docker {
@@ -298,7 +298,7 @@ mod tests {
     use artiferris_domain::error::DomainError;
     use artiferris_domain::public_catalog::{CatalogEntryCount, CatalogMatch, CatalogOwner, CatalogPage, CatalogQuery, CatalogRepository, CatalogSuggestion, OwnerSummary, SitemapEntry};
     use async_trait::async_trait;
-    use chrono::Utc;
+    use time::OffsetDateTime;
 
     use artiferris_domain::user_preferences::SUPPORTED_LANGUAGES;
 
@@ -407,7 +407,7 @@ mod tests {
             description: description.map(str::to_string),
             keywords: vec![],
             latest: Some("1.2.3".to_string()),
-            updated_at: Utc::now(),
+            updated_at: OffsetDateTime::now_utc(),
             downloads_7d: 0,
             match_kind: Some(CatalogMatch::Exact),
             repository_id: uuid::Uuid::nil(),

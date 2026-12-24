@@ -10,6 +10,7 @@ pub mod public_catalog;
 pub mod rate_limit;
 pub mod readme;
 pub mod reserved_names;
+pub mod rfc3339;
 pub mod permission;
 pub mod personal_repository;
 pub mod storage;

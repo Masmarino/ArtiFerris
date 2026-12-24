@@ -377,7 +377,7 @@ mod tests {
         DockerManifest {
             id: Uuid::new_v4(), package_repository_id: repository_id, image_name: name.clone(),
             digest: Digest::of(name.as_str().as_bytes()), media_type: DockerMediaType::DockerV2Manifest,
-            body: b"{}".to_vec(), created_at: chrono::Utc::now(),
+            body: b"{}".to_vec(), created_at: time::OffsetDateTime::now_utc(),
         }
     }
 

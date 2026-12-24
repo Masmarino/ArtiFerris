@@ -4,7 +4,7 @@ use axum::extract::rejection::ExtensionRejection;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::docker_registry::DockerImageName;
 use artiferris_domain::permission::Role;
 use serde::Serialize;
@@ -22,7 +22,8 @@ struct DockerTagDetailResponse {
     tag: String,
     digest: String,
     media_type: String,
-    created_at: DateTime<Utc>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+    created_at: OffsetDateTime,
     /// Config plus layers; `None` for a manifest list or index.
     size_bytes: Option<i64>,
 }
@@ -79,7 +80,9 @@ struct DockerVulnerabilityResponse {
 
 #[derive(Serialize)]
 pub(super) struct DockerImageScanResultResponse {
-    scanned_at: DateTime<Utc>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+
+    scanned_at: OffsetDateTime,
     vulnerabilities: Vec<DockerVulnerabilityResponse>,
 }
 
@@ -206,7 +209,7 @@ mod tests {
             digest: Digest::of(b"{}"),
             media_type: DockerMediaType::DockerV2Manifest,
             body: b"{}".to_vec(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         };
         state.docker_manifests.insert_manifest(&manifest, &[]).await.unwrap();
         state.docker_manifests.set_tag(repo_id, &image_name, "latest", manifest.id).await.unwrap();
@@ -215,7 +218,7 @@ mod tests {
             .save(&DockerImageScanResult {
                 id: Uuid::new_v4(),
                 docker_manifest_id: manifest.id,
-                scanned_at: chrono::Utc::now(),
+                scanned_at: time::OffsetDateTime::now_utc(),
                 vulnerabilities: vec![DockerVulnerability {
                     id: "CVE-2024-0001".to_string(),
                     package_name: "openssl".to_string(),
@@ -266,7 +269,7 @@ mod tests {
             digest: Digest::of(b"{}"),
             media_type: DockerMediaType::DockerV2Manifest,
             body: b"{}".to_vec(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         };
         state.docker_manifests.insert_manifest(&manifest, &[]).await.unwrap();
         state.docker_manifests.set_tag(repo_id, &image_name, "latest", manifest.id).await.unwrap();
@@ -329,7 +332,7 @@ mod tests {
             digest: Digest::of(b"{}"),
             media_type: DockerMediaType::DockerV2Manifest,
             body: b"{}".to_vec(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         };
         state.docker_manifests.insert_manifest(&manifest, &[]).await.unwrap();
         state.docker_manifests.set_tag(repo_id, &image_name, "latest", manifest.id).await.unwrap();
@@ -377,7 +380,7 @@ mod tests {
             digest: Digest::of(b"{}"),
             media_type: DockerMediaType::DockerV2Manifest,
             body: b"{}".to_vec(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         };
         state.docker_manifests.insert_manifest(&manifest, &[]).await.unwrap();
         state.docker_manifests.set_tag(repo_id, &image_name, "latest", manifest.id).await.unwrap();
@@ -427,7 +430,7 @@ mod tests {
             digest: Digest::of(b"{}"),
             media_type: DockerMediaType::DockerV2Manifest,
             body: b"{}".to_vec(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         };
         state.docker_manifests.insert_manifest(&manifest, &[]).await.unwrap();
         state.docker_manifests.set_tag(repo_id, &image_name, "latest", manifest.id).await.unwrap();
@@ -469,7 +472,7 @@ mod tests {
         state.set_repository_visibility.execute(repo_id, true, admin_id).await.unwrap();
         let image_name = DockerImageName::parse("my-app").unwrap();
         for (tag, body) in [("1.0", br#"{"config":{"size":10},"layers":[{"size":90},{"size":400}]}"#.to_vec()), ("index", br#"{"manifests":[]}"#.to_vec())] {
-            let manifest = DockerManifest { id: Uuid::new_v4(), package_repository_id: repo_id, image_name: image_name.clone(), digest: Digest::of(&body), media_type: DockerMediaType::DockerV2Manifest, body, created_at: chrono::Utc::now() };
+            let manifest = DockerManifest { id: Uuid::new_v4(), package_repository_id: repo_id, image_name: image_name.clone(), digest: Digest::of(&body), media_type: DockerMediaType::DockerV2Manifest, body, created_at: time::OffsetDateTime::now_utc() };
             state.docker_manifests.insert_manifest(&manifest, &[]).await.unwrap();
             state.docker_manifests.set_tag(repo_id, &image_name, tag, manifest.id).await.unwrap();
         }
@@ -496,7 +499,7 @@ mod tests {
         let image_name = DockerImageName::parse("my-app").unwrap();
         for i in 0..300 {
             let body = format!(r#"{{"config":{{"size":0}},"layers":[{{"size":{i}}}]}}"#).into_bytes();
-            let manifest = DockerManifest { id: Uuid::new_v4(), package_repository_id: repo_id, image_name: image_name.clone(), digest: Digest::of(&body), media_type: DockerMediaType::DockerV2Manifest, body, created_at: chrono::Utc::now() };
+            let manifest = DockerManifest { id: Uuid::new_v4(), package_repository_id: repo_id, image_name: image_name.clone(), digest: Digest::of(&body), media_type: DockerMediaType::DockerV2Manifest, body, created_at: time::OffsetDateTime::now_utc() };
             state.docker_manifests.insert_manifest(&manifest, &[]).await.unwrap();
             state.docker_manifests.set_tag(repo_id, &image_name, &format!("t{i:03}"), manifest.id).await.unwrap();
         }

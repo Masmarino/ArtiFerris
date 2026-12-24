@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use chrono::Utc;
+use time::OffsetDateTime;
 use artiferris_domain::docker_registry::{Digest, DockerGrantedScope, DockerImageName, DockerManifestRepositoryPort, DockerTokenIssuerPort};
 use artiferris_domain::docker_scan::{DockerImageScanRepositoryPort, DockerImageScanResult, DockerImageScannerPort};
 use artiferris_domain::package_repository::PackageRepositoryQueryPort;
@@ -51,7 +51,7 @@ impl ScanDockerImageUseCase {
 
         let vulnerabilities = self.scanner.scan(&repository.name, image_name.as_str(), &scan_reference, platform.as_deref(), &mint_token).await?;
 
-        let result = DockerImageScanResult { id: Uuid::new_v4(), docker_manifest_id: manifest.id, scanned_at: Utc::now(), vulnerabilities };
+        let result = DockerImageScanResult { id: Uuid::new_v4(), docker_manifest_id: manifest.id, scanned_at: OffsetDateTime::now_utc(), vulnerabilities };
         self.results.save(&result).await?;
         Ok(result)
     }
@@ -157,7 +157,7 @@ mod tests {
                 digest: Digest::of(body),
                 media_type,
                 body: body.to_vec(),
-                created_at: Utc::now(),
+                created_at: OffsetDateTime::now_utc(),
             };
             self.manifests.manifests.lock().unwrap().insert(manifest_id, manifest);
             self.manifests.tags.lock().unwrap().insert((self.repository_id, self.image_name.as_str().to_string(), tag.to_string()), manifest_id);

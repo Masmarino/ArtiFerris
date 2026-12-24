@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -65,17 +65,17 @@ pub struct User {
     pub is_super_admin: bool,
     pub is_organization_admin: bool,
     pub organization_id: Uuid,
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
     /// Tokens issued before this instant are rejected; bumped on password change, sign-out-everywhere and admin demotion so a stolen session or Docker token stops working.
-    pub tokens_valid_after: DateTime<Utc>,
+    pub tokens_valid_after: OffsetDateTime,
     /// `None` only for accounts created before this field existed.
     pub email: Option<String>,
 }
 
 impl User {
     /// Whether a token minted at `issued_at` predates the last revocation. Compared to the second: a JWT's `iat` has no sub-second precision, so a token minted in the same second as a revocation still passes.
-    pub fn has_revoked_tokens_issued_at(&self, issued_at: DateTime<Utc>) -> bool {
-        issued_at.timestamp() < self.tokens_valid_after.timestamp()
+    pub fn has_revoked_tokens_issued_at(&self, issued_at: OffsetDateTime) -> bool {
+        issued_at.unix_timestamp() < self.tokens_valid_after.unix_timestamp()
     }
 }
 
@@ -150,12 +150,12 @@ pub trait PasswordHasherPort: Send + Sync {
 #[derive(Debug, Clone, Copy)]
 pub struct VerifiedToken {
     pub user_id: Uuid,
-    pub issued_at: DateTime<Utc>,
+    pub issued_at: OffsetDateTime,
 }
 
 #[async_trait]
 pub trait TokenIssuerPort: Send + Sync {
-    fn issue(&self, user_id: Uuid, ttl: chrono::Duration) -> Result<String, DomainError>;
+    fn issue(&self, user_id: Uuid, ttl: time::Duration) -> Result<String, DomainError>;
     fn verify(&self, token: &str) -> Result<VerifiedToken, DomainError>;
 }
 
@@ -174,7 +174,7 @@ mod tests {
         assert!(Username::parse("artiferris-legacy").is_ok());
     }
 
-    fn user_valid_after(tokens_valid_after: DateTime<Utc>) -> User {
+    fn user_valid_after(tokens_valid_after: OffsetDateTime) -> User {
         User {
             id: Uuid::new_v4(),
             username: Username::parse("florian").unwrap(),
@@ -182,7 +182,7 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: Uuid::new_v4(),
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
             tokens_valid_after,
             email: None,
         }
@@ -190,14 +190,14 @@ mod tests {
 
     #[test]
     fn a_token_issued_before_the_revocation_is_revoked() {
-        let user = user_valid_after(Utc::now());
-        assert!(user.has_revoked_tokens_issued_at(Utc::now() - chrono::Duration::seconds(5)));
+        let user = user_valid_after(OffsetDateTime::now_utc());
+        assert!(user.has_revoked_tokens_issued_at(OffsetDateTime::now_utc() - time::Duration::seconds(5)));
     }
 
     #[test]
     fn a_token_issued_after_the_revocation_is_not_revoked() {
-        let user = user_valid_after(Utc::now() - chrono::Duration::seconds(5));
-        assert!(!user.has_revoked_tokens_issued_at(Utc::now()));
+        let user = user_valid_after(OffsetDateTime::now_utc() - time::Duration::seconds(5));
+        assert!(!user.has_revoked_tokens_issued_at(OffsetDateTime::now_utc()));
     }
 
     #[test]

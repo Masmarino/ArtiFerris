@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::audit::SecurityAuditRecord;
@@ -14,7 +14,7 @@ pub struct TotpCredential {
     pub confirmed: bool,
     /// Anti-replay: `VerifyTotpUseCase` rejects any code whose step isn't strictly greater than this.
     pub last_used_step: Option<i64>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
 }
 
 impl std::fmt::Debug for TotpCredential {
@@ -44,9 +44,9 @@ pub trait TotpCredentialPort: Send + Sync {
         Ok(confirmed)
     }
     /// Stores an unconfirmed credential, replacing an earlier unconfirmed one. `false` when the user already has a confirmed one.
-    async fn begin_enrollment(&self, user_id: Uuid, secret: &str, created_at: DateTime<Utc>) -> Result<bool, DomainError>;
+    async fn begin_enrollment(&self, user_id: Uuid, secret: &str, created_at: OffsetDateTime) -> Result<bool, DomainError>;
     /// Confirms the attempt started at `enrollment_created_at` and records `step` as used. `false` if a newer attempt replaced it or it's already confirmed.
-    async fn confirm(&self, user_id: Uuid, enrollment_created_at: DateTime<Utc>, step: i64) -> Result<bool, DomainError>;
+    async fn confirm(&self, user_id: Uuid, enrollment_created_at: OffsetDateTime, step: i64) -> Result<bool, DomainError>;
     /// Atomically advances `last_used_step` only if `step` is newer — `false` means a concurrent call already claimed it.
     async fn set_last_used_step(&self, user_id: Uuid, step: i64) -> Result<bool, DomainError>;
     async fn delete(&self, user_id: Uuid) -> Result<(), DomainError>;
@@ -71,7 +71,7 @@ mod debug_tests {
 
     #[test]
     fn debug_output_never_contains_the_totp_seed() {
-        let credential = TotpCredential { user_id: Uuid::new_v4(), secret: "TOTPSEEDVALUE".to_string(), confirmed: true, last_used_step: None, created_at: Utc::now() };
+        let credential = TotpCredential { user_id: Uuid::new_v4(), secret: "TOTPSEEDVALUE".to_string(), confirmed: true, last_used_step: None, created_at: OffsetDateTime::now_utc() };
 
         assert!(!format!("{credential:?}").contains("TOTPSEEDVALUE"));
     }

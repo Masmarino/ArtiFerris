@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::metrics_snapshot::{MetricsSnapshot, MetricsSnapshotRepositoryPort};
 use artiferris_domain::user::UserRepositoryPort;
 use uuid::Uuid;
@@ -27,7 +27,7 @@ impl RecordMetricsSnapshotUseCase {
         let total_storage_bytes = usages.iter().map(|u| u.used_bytes as i64).sum();
         let snapshot = MetricsSnapshot {
             id: Uuid::new_v4(),
-            recorded_at: Utc::now(),
+            recorded_at: OffsetDateTime::now_utc(),
             total_users,
             total_repositories,
             total_storage_bytes,
@@ -46,7 +46,7 @@ impl GetMetricsHistoryUseCase {
         Self { snapshots }
     }
 
-    pub async fn execute(&self, since: DateTime<Utc>) -> Result<Vec<MetricsSnapshot>, ApplicationError> {
+    pub async fn execute(&self, since: OffsetDateTime) -> Result<Vec<MetricsSnapshot>, ApplicationError> {
         Ok(self.snapshots.list_since(since).await?)
     }
 }
@@ -77,7 +77,7 @@ mod tests {
             self.saved.lock().unwrap().push(snapshot.clone());
             Ok(())
         }
-        async fn list_since(&self, since: DateTime<Utc>) -> Result<Vec<MetricsSnapshot>, DomainError> {
+        async fn list_since(&self, since: OffsetDateTime) -> Result<Vec<MetricsSnapshot>, DomainError> {
             Ok(self.saved.lock().unwrap().iter().filter(|s| s.recorded_at >= since).cloned().collect())
         }
     }
@@ -86,8 +86,8 @@ mod tests {
     async fn records_a_snapshot_of_current_totals() {
         let repo_id = Uuid::new_v4();
         let users = Arc::new(FakeUsers::seeded(vec![
-            User { id: Uuid::new_v4(), username: Username::parse("user-one").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: chrono::Utc::now(), tokens_valid_after: chrono::Utc::now(), email: None },
-            User { id: Uuid::new_v4(), username: Username::parse("user-two").unwrap(), password_hash: "h".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: chrono::Utc::now(), tokens_valid_after: chrono::Utc::now(), email: None },
+            User { id: Uuid::new_v4(), username: Username::parse("user-one").unwrap(), password_hash: "h".to_string(), is_super_admin: true, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: time::OffsetDateTime::now_utc(), tokens_valid_after: time::OffsetDateTime::now_utc(), email: None },
+            User { id: Uuid::new_v4(), username: Username::parse("user-two").unwrap(), password_hash: "h".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: time::OffsetDateTime::now_utc(), tokens_valid_after: time::OffsetDateTime::now_utc(), email: None },
         ]));
         let repos = Arc::new(FakeRepositoryQuery {
             repos: vec![PackageRepositorySummary {
@@ -119,18 +119,18 @@ mod tests {
     #[tokio::test]
     async fn get_metrics_history_returns_snapshots_since_the_given_time() {
         let snapshots = Arc::new(FakeMetricsSnapshots::new());
-        let now = chrono::Utc::now();
+        let now = time::OffsetDateTime::now_utc();
         snapshots
-            .save(&MetricsSnapshot { id: Uuid::new_v4(), recorded_at: now - chrono::Duration::days(40), total_users: 1, total_repositories: 1, total_storage_bytes: 1 })
+            .save(&MetricsSnapshot { id: Uuid::new_v4(), recorded_at: now - time::Duration::days(40), total_users: 1, total_repositories: 1, total_storage_bytes: 1 })
             .await
             .unwrap();
         snapshots
-            .save(&MetricsSnapshot { id: Uuid::new_v4(), recorded_at: now - chrono::Duration::days(1), total_users: 2, total_repositories: 2, total_storage_bytes: 2 })
+            .save(&MetricsSnapshot { id: Uuid::new_v4(), recorded_at: now - time::Duration::days(1), total_users: 2, total_repositories: 2, total_storage_bytes: 2 })
             .await
             .unwrap();
 
         let use_case = GetMetricsHistoryUseCase::new(snapshots);
-        let history = use_case.execute(now - chrono::Duration::days(30)).await.unwrap();
+        let history = use_case.execute(now - time::Duration::days(30)).await.unwrap();
 
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].total_users, 2);

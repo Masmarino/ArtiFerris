@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_application::error::ApplicationError;
 use artiferris_domain::error::DomainError;
 use serde::{Deserialize, Serialize};
@@ -64,7 +64,8 @@ pub struct MeResponse {
     pub is_super_admin: bool,
     pub is_organization_admin: bool,
     pub organization_id: Uuid,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+    pub created_at: OffsetDateTime,
     /// The language the user chose for the interface; `null` until they have (or the app has recorded one).
     pub language: Option<String>,
     /// The address ArtiFerris writes to: the account's email once verified (invitation, identity provider); `null`

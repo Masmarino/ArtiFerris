@@ -264,7 +264,7 @@ mod tests {
     async fn create_org(state: &NpmState, id: Uuid, slug: &str) {
         state
             .organizations
-            .create(&Organization { id, slug: OrganizationSlug::parse(slug).unwrap(), display_name: slug.to_string(), is_public: false, is_personal: false, created_at: chrono::Utc::now() })
+            .create(&Organization { id, slug: OrganizationSlug::parse(slug).unwrap(), display_name: slug.to_string(), is_public: false, is_personal: false, created_at: time::OffsetDateTime::now_utc() })
             .await
             .unwrap();
     }

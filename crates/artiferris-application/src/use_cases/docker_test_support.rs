@@ -38,8 +38,8 @@ impl DockerUploadSessionPort for FakeUploadSessions {
             package_repository_id,
             staging_path: String::new(),
             bytes_received: 0,
-            created_at: chrono::Utc::now(),
-            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+            created_at: time::OffsetDateTime::now_utc(),
+            expires_at: time::OffsetDateTime::now_utc() + time::Duration::hours(1),
         };
         sessions.insert(session.id, (session.clone(), Vec::new()));
         Ok(session)
@@ -104,7 +104,7 @@ impl DockerUploadSessionPort for FakeUploadSessions {
     }
     async fn sweep_expired_uploads(&self) -> Result<usize, DomainError> {
         let mut sessions = self.sessions.lock().unwrap();
-        let now = chrono::Utc::now();
+        let now = time::OffsetDateTime::now_utc();
         let expired: Vec<Uuid> = sessions.iter().filter(|(_, (s, _))| s.expires_at < now).map(|(id, _)| *id).collect();
         for id in &expired {
             sessions.remove(id);
@@ -223,7 +223,7 @@ impl DockerBlobStorePort for FakeDockerBlobStore {
     async fn used_bytes_for_repositories(&self, _repository_ids: &[Uuid]) -> Result<HashMap<Uuid, u64>, DomainError> {
         Ok(HashMap::new())
     }
-    async fn sweep_unreferenced_blobs(&self, _older_than: chrono::DateTime<chrono::Utc>) -> Result<BlobSweepReport, DomainError> {
+    async fn sweep_unreferenced_blobs(&self, _older_than: time::OffsetDateTime) -> Result<BlobSweepReport, DomainError> {
         Ok(BlobSweepReport::default())
     }
 }
@@ -236,7 +236,7 @@ pub struct FakeDockerManifestRepository {
     /// Every `set_tag` call in order, to tell which tag was pointed last.
     tag_updates: Mutex<Vec<(Uuid, String, String)>>,
     /// When each tag was last set, mirroring `docker_tags.updated_at`.
-    tag_times: Mutex<HashMap<(Uuid, String, String), chrono::DateTime<chrono::Utc>>>,
+    tag_times: Mutex<HashMap<(Uuid, String, String), time::OffsetDateTime>>,
     /// Like production, the manifest repository needs blob-store state (upload links, sizes, ref counts). Unset by
     /// default; see `link_blob_store`.
     blob_store: Mutex<Option<Arc<FakeDockerBlobStore>>>,
@@ -292,7 +292,7 @@ impl FakeDockerManifestRepository {
         !tagged && !listed
     }
 
-    pub async fn set_tag_at(&self, repository_id: Uuid, image_name: &DockerImageName, tag: &str, manifest_id: Uuid, at: chrono::DateTime<chrono::Utc>) {
+    pub async fn set_tag_at(&self, repository_id: Uuid, image_name: &DockerImageName, tag: &str, manifest_id: Uuid, at: time::OffsetDateTime) {
         self.set_tag(repository_id, image_name, tag, manifest_id).await.unwrap();
         self.tag_times.lock().unwrap().insert((repository_id, image_name.as_str().to_string(), tag.to_string()), at);
     }
@@ -378,8 +378,8 @@ impl DockerManifestRepositoryPort for FakeDockerManifestRepository {
         self.tags.lock().unwrap().insert(key.clone(), manifest_id);
         self.tag_updates.lock().unwrap().push(key.clone());
         let mut times = self.tag_times.lock().unwrap();
-        let latest = times.values().max().copied().unwrap_or(chrono::DateTime::<chrono::Utc>::MIN_UTC);
-        times.insert(key, chrono::Utc::now().max(latest + chrono::Duration::microseconds(1)));
+        let latest = times.values().max().copied().unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
+        times.insert(key, time::OffsetDateTime::now_utc().max(latest + time::Duration::microseconds(1)));
         Ok(())
     }
     async fn delete_manifest(&self, repository_id: Uuid, image_name: &DockerImageName, digest: &Digest) -> Result<(), DomainError> {
@@ -456,7 +456,7 @@ impl DockerManifestRepositoryPort for FakeDockerManifestRepository {
         digests.dedup();
         Ok(digests)
     }
-    async fn list_tag_manifest_summaries(&self, repository_id: Uuid, image_name: &DockerImageName, limit: i64) -> Result<Vec<(String, Digest, DockerMediaType, chrono::DateTime<chrono::Utc>)>, DomainError> {
+    async fn list_tag_manifest_summaries(&self, repository_id: Uuid, image_name: &DockerImageName, limit: i64) -> Result<Vec<(String, Digest, DockerMediaType, time::OffsetDateTime)>, DomainError> {
         let tag_updates = self.tag_updates.lock().unwrap();
         let tags = self.tags.lock().unwrap();
         let manifests = self.manifests.lock().unwrap();
@@ -488,10 +488,10 @@ impl DockerManifestRepositoryPort for FakeDockerManifestRepository {
         bodies.dedup_by(|a, b| a.0 == b.0);
         Ok(bodies)
     }
-    async fn list_repository_tag_manifest_summaries(&self, repository_id: Uuid) -> Result<Vec<(DockerImageName, String, Digest, DockerMediaType, chrono::DateTime<chrono::Utc>)>, DomainError> {
+    async fn list_repository_tag_manifest_summaries(&self, repository_id: Uuid) -> Result<Vec<(DockerImageName, String, Digest, DockerMediaType, time::OffsetDateTime)>, DomainError> {
         let tags = self.tags.lock().unwrap();
         let manifests = self.manifests.lock().unwrap();
-        let mut summaries: Vec<(DockerImageName, String, Digest, DockerMediaType, chrono::DateTime<chrono::Utc>)> = tags
+        let mut summaries: Vec<(DockerImageName, String, Digest, DockerMediaType, time::OffsetDateTime)> = tags
             .iter()
             .filter(|((rid, _, _), _)| *rid == repository_id)
             .filter_map(|((_, name, tag), manifest_id)| {
@@ -503,11 +503,11 @@ impl DockerManifestRepositoryPort for FakeDockerManifestRepository {
         Ok(summaries)
     }
 
-    async fn list_repository_tag_updates(&self, repository_id: Uuid) -> Result<Vec<(DockerImageName, String, Digest, chrono::DateTime<chrono::Utc>)>, DomainError> {
+    async fn list_repository_tag_updates(&self, repository_id: Uuid) -> Result<Vec<(DockerImageName, String, Digest, time::OffsetDateTime)>, DomainError> {
         let tags = self.tags.lock().unwrap();
         let times = self.tag_times.lock().unwrap();
         let manifests = self.manifests.lock().unwrap();
-        let mut updates: Vec<(DockerImageName, String, Digest, chrono::DateTime<chrono::Utc>)> = tags
+        let mut updates: Vec<(DockerImageName, String, Digest, time::OffsetDateTime)> = tags
             .iter()
             .filter(|((rid, _, _), _)| *rid == repository_id)
             .filter_map(|(key @ (_, name, tag), manifest_id)| {
@@ -518,11 +518,11 @@ impl DockerManifestRepositoryPort for FakeDockerManifestRepository {
         updates.sort_by(|a, b| (a.0.as_str(), &a.1).cmp(&(b.0.as_str(), &b.1)));
         Ok(updates)
     }
-    async fn list_untagged_manifests(&self, repository_id: Uuid, untagged_before: chrono::DateTime<chrono::Utc>) -> Result<Vec<(DockerImageName, Digest)>, DomainError> {
+    async fn list_untagged_manifests(&self, repository_id: Uuid, untagged_before: time::OffsetDateTime) -> Result<Vec<(DockerImageName, Digest)>, DomainError> {
         let manifests = self.manifests.lock().unwrap();
         Ok(manifests.values().filter(|m| m.package_repository_id == repository_id && m.created_at < untagged_before && self.is_orphan(&manifests, m)).map(|m| (m.image_name.clone(), m.digest.clone())).collect())
     }
-    async fn delete_untagged_manifest(&self, repository_id: Uuid, image_name: &DockerImageName, digest: &Digest, untagged_before: chrono::DateTime<chrono::Utc>) -> Result<bool, DomainError> {
+    async fn delete_untagged_manifest(&self, repository_id: Uuid, image_name: &DockerImageName, digest: &Digest, untagged_before: time::OffsetDateTime) -> Result<bool, DomainError> {
         let id = {
             let manifests = self.manifests.lock().unwrap();
             manifests

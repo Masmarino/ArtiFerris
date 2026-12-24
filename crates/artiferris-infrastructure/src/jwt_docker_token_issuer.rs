@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use artiferris_domain::docker_registry::{DOCKER_ACCESS_TOKEN_TTL_SECONDS, DockerAccessClaims, DockerGrantedScope, DockerTokenIssuerPort};
 use artiferris_domain::error::DomainError;
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
@@ -49,11 +49,11 @@ impl JwtDockerTokenIssuer {
     }
 
     fn mint(&self, api_token_id: Option<Uuid>, user_id: Uuid, organization_id: Uuid, is_super_admin: bool, granted_scope: Option<DockerGrantedScope>) -> Result<String, DomainError> {
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         let claims = Claims {
             sub: user_id,
-            iat: now.timestamp(),
-            exp: (now + self.ttl).timestamp(),
+            iat: now.unix_timestamp(),
+            exp: (now + self.ttl).unix_timestamp(),
             scope: granted_scope
                 .map(|s| ScopeClaim { resource_type: s.resource_type, name: s.name, actions: s.actions, granted_repository_id: s.granted_repository_id }),
             typ: DOCKER_ACCESS_TOKEN_TYPE.to_string(),
@@ -93,8 +93,8 @@ impl DockerTokenIssuerPort for JwtDockerTokenIssuer {
                 actions: s.actions,
                 granted_repository_id: s.granted_repository_id,
             }),
-            issued_at: chrono::DateTime::from_timestamp(data.claims.iat, 0)
-                .ok_or_else(|| DomainError::Infrastructure("invalid iat claim".to_string()))?,
+            issued_at: OffsetDateTime::from_unix_timestamp(data.claims.iat)
+                .map_err(|_| DomainError::Infrastructure("invalid iat claim".to_string()))?,
             api_token_id: data.claims.api_token,
         })
     }
@@ -119,9 +119,9 @@ mod tests {
     #[test]
     fn issuing_then_verifying_round_trips_the_issuance_instant() {
         let issuer = JwtDockerTokenIssuer::new("test-secret".to_string());
-        let before = Utc::now();
+        let before = OffsetDateTime::now_utc();
         let token = issuer.issue(Uuid::new_v4(), Uuid::new_v4(), false, None).unwrap();
-        let after = Utc::now();
+        let after = OffsetDateTime::now_utc();
 
         let claims = issuer.verify(&token).unwrap();
 
@@ -144,7 +144,7 @@ mod tests {
         let secret = "test-secret".to_string();
         let legacy = LegacyClaims {
             sub: Uuid::new_v4(),
-            exp: (Utc::now() + Duration::minutes(2)).timestamp(),
+            exp: (OffsetDateTime::now_utc() + Duration::minutes(2)).unix_timestamp(),
             scope: None,
             typ: DOCKER_ACCESS_TOKEN_TYPE.to_string(),
             org: Uuid::new_v4(),
@@ -255,8 +255,8 @@ mod tests {
         }
         let claims = RawClaims {
             sub: Uuid::new_v4(),
-            iat: Utc::now().timestamp(),
-            exp: (Utc::now() + Duration::minutes(2)).timestamp(),
+            iat: OffsetDateTime::now_utc().unix_timestamp(),
+            exp: (OffsetDateTime::now_utc() + Duration::minutes(2)).unix_timestamp(),
             scope: None,
             typ: DOCKER_ACCESS_TOKEN_TYPE.to_string(),
             org: Uuid::new_v4(),

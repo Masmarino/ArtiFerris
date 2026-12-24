@@ -323,7 +323,7 @@ mod tests {
     async fn link_blob_to_repository(manifests: &FakeDockerManifestRepository, repository_id: Uuid, digest: &Digest) {
         let manifest = DockerManifest {
             id: Uuid::new_v4(), package_repository_id: repository_id, image_name: DockerImageName::parse("anything").unwrap(),
-            digest: Digest::of(b"manifest-bytes"), media_type: DockerMediaType::DockerV2Manifest, body: b"{}".to_vec(), created_at: chrono::Utc::now(),
+            digest: Digest::of(b"manifest-bytes"), media_type: DockerMediaType::DockerV2Manifest, body: b"{}".to_vec(), created_at: time::OffsetDateTime::now_utc(),
         };
         manifests.insert_manifest(&manifest, &[digest.clone()]).await.unwrap();
     }
