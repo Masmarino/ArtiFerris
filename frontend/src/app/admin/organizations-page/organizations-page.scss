@@ -1,3 +1,9 @@
+// The room left beside the rail decides, not the window: the rail takes 220px of it.
+:host {
+  display: block;
+  container: organizations-page / inline-size;
+}
+
 .organizations-page {
   display: flex;
   gap: 1.5rem;
@@ -11,5 +17,26 @@
   &__detail {
     flex: 1;
     min-width: 0;
+  }
+}
+
+// Stacked at the width where Gabarit's page layout moves its aside under the content.
+@container organizations-page (max-width: 768px) {
+  .organizations-page {
+    flex-direction: column;
+    align-items: stretch;
+
+    &__list {
+      flex: none;
+    }
+  }
+
+  // Wide tables scroll sideways inside the tab instead of widening the page. The card clips what overflows it, so a
+  // table inside a card needs the card itself to scroll.
+  .organizations-page__detail ::ng-deep {
+    gbt-table,
+    gbt-card:has(table) > .gbt-card {
+      overflow-x: auto;
+    }
   }
 }
