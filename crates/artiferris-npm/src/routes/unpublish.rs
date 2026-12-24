@@ -375,7 +375,7 @@ mod tests {
 
         let name = NpmPackageName::parse("widget").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
-        state.publish.execute(repo_id, &name, &version, json!({ "name": "widget", "version": "1.0.0" }), Bytes::from_static(b"tarball-bytes"), &[], user_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &version, json!({ "name": "widget", "version": "1.0.0" }), Bytes::from_static(b"tarball-bytes"), None, &[], user_id).await.unwrap();
 
         (dir, state, repo_id, repo_name, user_id)
     }
@@ -408,7 +408,7 @@ mod tests {
         let (_dir, state, repo_id, repo_name, user_id) = setup_with_one_published_version(&pool).await;
         let name = NpmPackageName::parse("widget").unwrap();
         let v2 = NpmVersion::parse("2.0.0").unwrap();
-        state.publish.execute(repo_id, &name, &v2, json!({ "name": "widget", "version": "2.0.0" }), Bytes::from_static(b"v2-bytes"), &[], user_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &v2, json!({ "name": "widget", "version": "2.0.0" }), Bytes::from_static(b"v2-bytes"), None, &[], user_id).await.unwrap();
 
         let app = crate::router(state.clone());
         let response = app
@@ -436,8 +436,8 @@ mod tests {
         let name = NpmPackageName::parse("widget").unwrap();
         let v2 = NpmVersion::parse("2.0.0").unwrap();
         let v3 = NpmVersion::parse("3.0.0").unwrap();
-        state.publish.execute(repo_id, &name, &v2, json!({ "name": "widget", "version": "2.0.0" }), Bytes::from_static(b"v2-bytes"), &[], user_id).await.unwrap();
-        state.publish.execute(repo_id, &name, &v3, json!({ "name": "widget", "version": "3.0.0" }), Bytes::from_static(b"v3-bytes"), &[], user_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &v2, json!({ "name": "widget", "version": "2.0.0" }), Bytes::from_static(b"v2-bytes"), None, &[], user_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &v3, json!({ "name": "widget", "version": "3.0.0" }), Bytes::from_static(b"v3-bytes"), None, &[], user_id).await.unwrap();
 
         // Client posts back a packument with 2.0.0 missing — real npm's diff-based unpublish.
         let doc = json!({ "versions": { "1.0.0": {}, "3.0.0": {} } });
@@ -470,7 +470,7 @@ mod tests {
         let (_dir, state, repo_id, repo_name, user_id) = setup_with_one_published_version(&pool).await;
         let name = NpmPackageName::parse("widget").unwrap();
         let v2 = NpmVersion::parse("2.0.0").unwrap();
-        state.publish.execute(repo_id, &name, &v2, json!({ "name": "widget", "version": "2.0.0" }), Bytes::from_static(b"v2-bytes"), &[], user_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &v2, json!({ "name": "widget", "version": "2.0.0" }), Bytes::from_static(b"v2-bytes"), None, &[], user_id).await.unwrap();
 
         let doc = json!({ "versions": { "1.0.0": {}, "2.0.0": {} } });
 
@@ -526,7 +526,7 @@ mod tests {
         let (_dir, state, repo_id, repo_name, user_id) = setup_with_one_published_version(&pool).await;
         let name = NpmPackageName::parse("widget").unwrap();
         let v2 = NpmVersion::parse("2.0.0").unwrap();
-        state.publish.execute(repo_id, &name, &v2, json!({ "name": "widget", "version": "2.0.0" }), Bytes::from_static(b"v2-bytes"), &[], user_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &v2, json!({ "name": "widget", "version": "2.0.0" }), Bytes::from_static(b"v2-bytes"), None, &[], user_id).await.unwrap();
 
         let doc = json!({ "versions": { "1.0.0": {} } });
         let app = crate::router(state.clone());
@@ -639,7 +639,7 @@ mod tests {
 
         let name = NpmPackageName::parse("my-lib").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
-        state.publish.execute(repo_id, &name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), &[], alice_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), None, &[], alice_id).await.unwrap();
 
         let app = crate::router(state.clone());
         let response = app
@@ -667,7 +667,7 @@ mod tests {
 
         let name = NpmPackageName::parse("my-lib").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
-        state.publish.execute(repo_id, &name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), &[], alice_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), None, &[], alice_id).await.unwrap();
 
         let other_id = Uuid::new_v4();
         create_org(&state, other_id, "other-corp").await;

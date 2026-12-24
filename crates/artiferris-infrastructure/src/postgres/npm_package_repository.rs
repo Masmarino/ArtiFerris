@@ -1,9 +1,11 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use time::OffsetDateTime;
 use artiferris_domain::error::DomainError;
 use crate::error_ext::InfraErr;
 use artiferris_domain::npm_package::{
-    MAX_MANIFEST_BYTES_PER_PACKAGE, MAX_VERSIONS_PER_PACKAGE, NpmDistTag, NpmPackage, NpmPackageName, NpmPackageOrigin, NpmPackageRepositoryPort, NpmPackageVersion, NpmVersion,
+    MAX_MANIFEST_BYTES_PER_PACKAGE, MAX_VERSIONS_PER_PACKAGE, NpmDistTag, NpmPackage, NpmPackageName, NpmPackageOrigin, NpmPackageRepositoryPort, NpmPackageVersion, NpmProvenance, NpmVersion,
     UnpublishVersionOutcome, UnpublishedPackage, UnpublishedVersion,
 };
 use sqlx::PgPool;
@@ -375,7 +377,7 @@ impl NpmPackageRepositoryPort for PostgresNpmPackageRepository {
         Ok(())
     }
 
-    async fn publish_version(&self, package: &NpmPackage, version: &NpmPackageVersion, dist_tags: &[String]) -> Result<Uuid, DomainError> {
+    async fn publish_version(&self, package: &NpmPackage, version: &NpmPackageVersion, provenance: Option<&NpmProvenance>, dist_tags: &[String]) -> Result<Uuid, DomainError> {
         let origin = match version.origin {
             NpmPackageOrigin::Local => "local",
             NpmPackageOrigin::ProxyCache => "proxy_cache",
@@ -435,6 +437,12 @@ impl NpmPackageRepositoryPort for PostgresNpmPackageRepository {
             _ => DomainError::Infrastructure(e.to_string()),
         })?;
         sqlx::query!("INSERT INTO npm_download_counters (npm_package_version_id, count) VALUES ($1, 0)", version.id).execute(&mut *tx).await.infra_err()?;
+        if let Some(provenance) = provenance {
+            sqlx::query!("INSERT INTO npm_version_attestations (version_id, predicate_type, bundle) VALUES ($1, $2, $3)", version.id, provenance.predicate_type, provenance.bundle)
+                .execute(&mut *tx)
+                .await
+                .infra_err()?;
+        }
         for tag in dist_tags {
             sqlx::query!(
                 "INSERT INTO npm_dist_tags (npm_package_id, tag, version, updated_at) VALUES ($1, $2, $3, now()) \
@@ -449,6 +457,31 @@ impl NpmPackageRepositoryPort for PostgresNpmPackageRepository {
         }
         tx.commit().await.map_err(|e| DomainError::CommitFailed(e.to_string()))?;
         Ok(package_id)
+    }
+
+    async fn find_provenance(&self, npm_package_id: Uuid, version: &NpmVersion) -> Result<Option<NpmProvenance>, DomainError> {
+        sqlx::query_as!(
+            NpmProvenance,
+            "SELECT a.predicate_type, a.bundle FROM npm_version_attestations a JOIN npm_package_versions v ON v.id = a.version_id \
+             WHERE v.npm_package_id = $1 AND v.version = $2",
+            npm_package_id,
+            version.as_str()
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .infra_err()
+    }
+
+    async fn list_provenance_types(&self, npm_package_id: Uuid) -> Result<HashMap<Uuid, String>, DomainError> {
+        let rows = sqlx::query!(
+            "SELECT a.version_id, a.predicate_type FROM npm_version_attestations a JOIN npm_package_versions v ON v.id = a.version_id \
+             WHERE v.npm_package_id = $1",
+            npm_package_id
+        )
+        .fetch_all(&self.pool)
+        .await
+        .infra_err()?;
+        Ok(rows.into_iter().map(|row| (row.version_id, row.predicate_type)).collect())
     }
 
     async fn unpublish_version(&self, repository_id: Uuid, name: &NpmPackageName, version: &NpmVersion) -> Result<UnpublishVersionOutcome, DomainError> {
@@ -875,14 +908,34 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn a_provenance_is_stored_with_its_version_and_leaves_with_it(pool: sqlx::PgPool) {
+        let repo = PostgresNpmPackageRepository::new(pool);
+        let repository_id = Uuid::new_v4();
+        seed_repository(&repo.pool, repository_id).await;
+        let package = sample_package(repository_id, "left-pad");
+        let (signed, plain) = (sample_version(package.id, "1.0.0"), sample_version(package.id, "1.0.1"));
+        let provenance = NpmProvenance { predicate_type: "https://slsa.dev/provenance/v1".to_string(), bundle: serde_json::json!({ "mediaType": "x", "n": 1 }) };
+        let package_id = repo.publish_version(&package, &signed, Some(&provenance), &[]).await.unwrap();
+        repo.publish_version(&package, &plain, None, &[]).await.unwrap();
+
+        assert_eq!(repo.find_provenance(package_id, &signed.version).await.unwrap(), Some(provenance.clone()));
+        assert_eq!(repo.find_provenance(package_id, &plain.version).await.unwrap(), None);
+        assert_eq!(repo.list_provenance_types(package_id).await.unwrap(), HashMap::from([(signed.id, provenance.predicate_type)]));
+
+        repo.unpublish_version(repository_id, &package.name, &signed.version).await.unwrap();
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM npm_version_attestations").fetch_one(&repo.pool).await.unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[sqlx::test]
     async fn unpublishing_a_whole_package_removes_it_with_its_versions_and_tags_and_remembers_every_version(pool: sqlx::PgPool) {
         let repo = PostgresNpmPackageRepository::new(pool);
         let repository_id = Uuid::new_v4();
         seed_repository(&repo.pool, repository_id).await;
         let package = sample_package(repository_id, "left-pad");
         let tags = vec!["latest".to_string()];
-        repo.publish_version(&package, &sample_version(package.id, "1.0.0"), &[]).await.unwrap();
-        let package_id = repo.publish_version(&package, &sample_version(package.id, "1.0.1"), &tags).await.unwrap();
+        repo.publish_version(&package, &sample_version(package.id, "1.0.0"), None, &[]).await.unwrap();
+        let package_id = repo.publish_version(&package, &sample_version(package.id, "1.0.1"), None, &tags).await.unwrap();
 
         let removed = repo.unpublish_package(repository_id, &package.name).await.unwrap().unwrap();
 
@@ -953,7 +1006,7 @@ mod tests {
         seed_repository(&repo.pool, other_repository_id).await;
         let package = sample_package(repository_id, "left-pad");
         let version = sample_version(package.id, "1.0.0");
-        repo.publish_version(&package, &version, &[]).await.unwrap();
+        repo.publish_version(&package, &version, None, &[]).await.unwrap();
         let name = package.name.clone();
 
         assert!(!repo.was_unpublished(repository_id, &name, &version.version).await.unwrap());
@@ -962,7 +1015,7 @@ mod tests {
         assert!(repo.was_unpublished(repository_id, &name, &version.version).await.unwrap());
         assert!(!repo.was_unpublished(other_repository_id, &name, &version.version).await.unwrap());
         assert!(!repo.was_unpublished(repository_id, &name, &NpmVersion::parse("1.0.1").unwrap()).await.unwrap());
-        let again = repo.publish_version(&sample_package(repository_id, "left-pad"), &sample_version(package.id, "1.0.0"), &["latest".to_string()]).await;
+        let again = repo.publish_version(&sample_package(repository_id, "left-pad"), &sample_version(package.id, "1.0.0"), None, &["latest".to_string()]).await;
         assert!(matches!(again, Err(DomainError::NpmVersionAlreadyExists)));
         assert!(repo.find_package(repository_id, &name).await.unwrap().is_none(), "a refused publish leaves no package row and no tag behind");
     }
@@ -974,8 +1027,8 @@ mod tests {
         seed_repository(&repo.pool, repository_id).await;
         let package = sample_package(repository_id, "left-pad");
         let name = package.name.clone();
-        let package_id = repo.publish_version(&package, &sample_version(package.id, "1.0.0"), &["stable".to_string()]).await.unwrap();
-        repo.publish_version(&package, &sample_version(package.id, "2.0.0"), &["latest".to_string()]).await.unwrap();
+        let package_id = repo.publish_version(&package, &sample_version(package.id, "1.0.0"), None, &["stable".to_string()]).await.unwrap();
+        repo.publish_version(&package, &sample_version(package.id, "2.0.0"), None, &["latest".to_string()]).await.unwrap();
 
         let UnpublishVersionOutcome::Removed(first) = repo.unpublish_version(repository_id, &name, &NpmVersion::parse("2.0.0").unwrap()).await.unwrap() else { panic!("not removed") };
         assert!(!first.package_deleted);
@@ -995,14 +1048,14 @@ mod tests {
         let repository_id = Uuid::new_v4();
         seed_repository(&pool, repository_id).await;
         let package = sample_package(repository_id, "left-pad");
-        repo.publish_version(&package, &sample_version(package.id, "1.0.0"), &[]).await.unwrap();
+        repo.publish_version(&package, &sample_version(package.id, "1.0.0"), None, &[]).await.unwrap();
 
         let mut unpublish_tx = pool.begin().await.unwrap();
         let locked = lock_package(&mut unpublish_tx, repository_id, &package.name).await.unwrap().unwrap();
         let publish = {
             let repo = repo.clone();
             let package = sample_package(repository_id, "left-pad");
-            tokio::spawn(async move { repo.publish_version(&package, &sample_version(package.id, "2.0.0"), &["latest".to_string()]).await })
+            tokio::spawn(async move { repo.publish_version(&package, &sample_version(package.id, "2.0.0"), None, &["latest".to_string()]).await })
         };
         let mut queued = false;
         for _ in 0..500 {
@@ -1030,7 +1083,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         seed_repository(&repo.pool, repository_id).await;
         let package = sample_package(repository_id, "left-pad");
-        let package_id = repo.publish_version(&package, &sample_version(package.id, "1.0.0"), &[]).await.unwrap();
+        let package_id = repo.publish_version(&package, &sample_version(package.id, "1.0.0"), None, &[]).await.unwrap();
 
         let err = repo.set_dist_tag(package_id, "beta", &NpmVersion::parse("9.9.9").unwrap()).await.unwrap_err();
 
@@ -1044,8 +1097,8 @@ mod tests {
         let repository_id = Uuid::new_v4();
         seed_repository(&pool, repository_id).await;
         let package = sample_package(repository_id, "left-pad");
-        repo.publish_version(&package, &sample_version(package.id, "1.0.0"), &[]).await.unwrap();
-        let package_id = repo.publish_version(&package, &sample_version(package.id, "2.0.0"), &[]).await.unwrap();
+        repo.publish_version(&package, &sample_version(package.id, "1.0.0"), None, &[]).await.unwrap();
+        let package_id = repo.publish_version(&package, &sample_version(package.id, "2.0.0"), None, &[]).await.unwrap();
 
         let mut unpublish_tx = pool.begin().await.unwrap();
         lock_package(&mut unpublish_tx, repository_id, &package.name).await.unwrap().unwrap();
@@ -1076,13 +1129,13 @@ mod tests {
         let repository_id = Uuid::new_v4();
         seed_repository(&repo.pool, repository_id).await;
         let package = sample_package(repository_id, "left-pad");
-        repo.publish_version(&package, &sample_version(package.id, "1.0.0"), &[]).await.unwrap();
-        repo.publish_version(&package, &sample_version(package.id, "2.0.0+first"), &[]).await.unwrap();
+        repo.publish_version(&package, &sample_version(package.id, "1.0.0"), None, &[]).await.unwrap();
+        repo.publish_version(&package, &sample_version(package.id, "2.0.0+first"), None, &[]).await.unwrap();
 
-        let plain_after_build = repo.publish_version(&package, &sample_version(package.id, "1.0.0+rebuilt"), &[]).await;
-        let build_after_build = repo.publish_version(&package, &sample_version(package.id, "2.0.0+second"), &[]).await;
-        let bare_after_build = repo.publish_version(&package, &sample_version(package.id, "2.0.0"), &[]).await;
-        let prerelease = repo.publish_version(&package, &sample_version(package.id, "1.0.0-beta.1+x"), &[]).await;
+        let plain_after_build = repo.publish_version(&package, &sample_version(package.id, "1.0.0+rebuilt"), None, &[]).await;
+        let build_after_build = repo.publish_version(&package, &sample_version(package.id, "2.0.0+second"), None, &[]).await;
+        let bare_after_build = repo.publish_version(&package, &sample_version(package.id, "2.0.0"), None, &[]).await;
+        let prerelease = repo.publish_version(&package, &sample_version(package.id, "1.0.0-beta.1+x"), None, &[]).await;
 
         assert_eq!(plain_after_build.unwrap_err(), DomainError::NpmVersionAlreadyExists);
         assert_eq!(build_after_build.unwrap_err(), DomainError::NpmVersionAlreadyExists);
@@ -1096,11 +1149,11 @@ mod tests {
         let repository_id = Uuid::new_v4();
         seed_repository(&repo.pool, repository_id).await;
         let package = sample_package(repository_id, "left-pad");
-        repo.publish_version(&package, &sample_version(package.id, "1.0.0"), &[]).await.unwrap();
-        repo.publish_version(&package, &sample_version(package.id, "2.0.0"), &[]).await.unwrap();
+        repo.publish_version(&package, &sample_version(package.id, "1.0.0"), None, &[]).await.unwrap();
+        repo.publish_version(&package, &sample_version(package.id, "2.0.0"), None, &[]).await.unwrap();
         repo.unpublish_version(repository_id, &package.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
 
-        let republished = repo.publish_version(&package, &sample_version(package.id, "1.0.0+evil"), &[]).await;
+        let republished = repo.publish_version(&package, &sample_version(package.id, "1.0.0+evil"), None, &[]).await;
 
         assert_eq!(republished.unwrap_err(), DomainError::NpmVersionAlreadyExists);
         assert!(repo.was_unpublished(repository_id, &package.name, &NpmVersion::parse("1.0.0+other").unwrap()).await.unwrap());
@@ -1112,7 +1165,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         seed_repository(&repo.pool, repository_id).await;
         let package = sample_package(repository_id, "left-pad");
-        let package_id = repo.publish_version(&package, &sample_version(package.id, "0.0.1"), &[]).await.unwrap();
+        let package_id = repo.publish_version(&package, &sample_version(package.id, "0.0.1"), None, &[]).await.unwrap();
         sqlx::query!(
             "INSERT INTO npm_package_versions (id, npm_package_id, version, manifest, shasum, integrity, tarball_storage_key, tarball_size_bytes, origin) \
              SELECT gen_random_uuid(), $1, '1.0.' || n, '{}'::jsonb, 'abc', 'sha512-xyz', 'k' || n, 1, 'local' FROM generate_series(1, $2::int - 1) n",
@@ -1123,7 +1176,7 @@ mod tests {
         .await
         .unwrap();
 
-        let err = repo.publish_version(&package, &sample_version(package.id, "2.0.0"), &[]).await.unwrap_err();
+        let err = repo.publish_version(&package, &sample_version(package.id, "2.0.0"), None, &[]).await.unwrap_err();
 
         assert!(matches!(err, DomainError::NpmPackageLimit(_)), "{err:?}");
     }
@@ -1134,7 +1187,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         seed_repository(&repo.pool, repository_id).await;
         let package = sample_package(repository_id, "left-pad");
-        let package_id = repo.publish_version(&package, &sample_version(package.id, "0.0.1"), &[]).await.unwrap();
+        let package_id = repo.publish_version(&package, &sample_version(package.id, "0.0.1"), None, &[]).await.unwrap();
         sqlx::query!(
             "INSERT INTO npm_package_versions (id, npm_package_id, version, manifest, shasum, integrity, tarball_storage_key, tarball_size_bytes, origin) \
              SELECT gen_random_uuid(), $1, '1.0.' || n, jsonb_build_object('padding', repeat('a', 1000000)), 'abc', 'sha512-xyz', 'k' || n, 1, 'local' FROM generate_series(1, 32) n",
@@ -1146,9 +1199,9 @@ mod tests {
         let mut heavy = sample_version(package.id, "2.0.0");
         heavy.manifest = serde_json::json!({ "padding": "a".repeat(2_000_000) });
 
-        let err = repo.publish_version(&package, &heavy, &[]).await.unwrap_err();
+        let err = repo.publish_version(&package, &heavy, None, &[]).await.unwrap_err();
 
         assert!(matches!(err, DomainError::NpmPackageLimit(_)), "{err:?}");
-        repo.publish_version(&package, &sample_version(package.id, "2.0.1"), &[]).await.expect("a small manifest still fits");
+        repo.publish_version(&package, &sample_version(package.id, "2.0.1"), None, &[]).await.expect("a small manifest still fits");
     }
 }

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.version_id, a.predicate_type FROM npm_version_attestations a JOIN npm_package_versions v ON v.id = a.version_id WHERE v.npm_package_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "npm_version_attestations",
+            "name": "version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "predicate_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "npm_version_attestations",
+            "name": "predicate_type"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "437c3aa535ca1e28fd413691c40c96b78fa8ec0557b32bef8dd729a03b721bba"
+}

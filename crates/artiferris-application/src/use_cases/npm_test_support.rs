@@ -7,7 +7,7 @@ use time::OffsetDateTime;
 use artiferris_domain::audit::{AdminAuditEvent, AuditPage, AuditQueryFilter, EventPublisherPort, NpmPackageEvent, SecurityEvent};
 use artiferris_domain::error::{DomainError, EventStoreError};
 use artiferris_domain::npm_audit::{NpmAdvisory, NpmAuditPort};
-use artiferris_domain::npm_package::{NpmDistTag, NpmPackage, NpmPackageName, NpmPackageRepositoryPort, NpmPackageVersion, NpmVersion, UnpublishVersionOutcome, UnpublishedPackage, UnpublishedVersion};
+use artiferris_domain::npm_package::{NpmDistTag, NpmPackage, NpmPackageName, NpmPackageRepositoryPort, NpmPackageVersion, NpmProvenance, NpmVersion, UnpublishVersionOutcome, UnpublishedPackage, UnpublishedVersion};
 use artiferris_domain::npm_remote::RemoteNpmRegistryPort;
 use artiferris_domain::package_repository::{PackageRepositoryQueryPort, PackageRepositorySummary, RepositoryLockGuard, RepositoryQuotaLockPort};
 use artiferris_domain::storage::{StorageBackendPort, StorageError};
@@ -17,6 +17,8 @@ pub struct FakePackages {
     pub packages: Mutex<HashMap<(Uuid, String), NpmPackage>>,
     pub versions: Mutex<HashMap<(Uuid, String), NpmPackageVersion>>,
     pub dist_tags: Mutex<HashMap<(Uuid, String), NpmVersion>>,
+    /// By version id.
+    pub provenances: Mutex<HashMap<Uuid, NpmProvenance>>,
     /// Test hook fired once after the first `list_dist_tags_for_packages` result is computed, to simulate a dist-tag
     /// landing after a stale snapshot.
     pub after_first_list_dist_tags_for_packages: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -37,6 +39,7 @@ impl FakePackages {
             packages: Mutex::new(HashMap::new()),
             versions: Mutex::new(HashMap::new()),
             dist_tags: Mutex::new(HashMap::new()),
+            provenances: Mutex::new(HashMap::new()),
             after_first_list_dist_tags_for_packages: Mutex::new(None),
             manifests_read: AtomicUsize::new(0),
             capped_summaries_returned: AtomicUsize::new(0),
@@ -121,7 +124,7 @@ impl NpmPackageRepositoryPort for FakePackages {
         }
         Ok(())
     }
-    async fn publish_version(&self, package: &NpmPackage, version: &NpmPackageVersion, dist_tags: &[String]) -> Result<Uuid, DomainError> {
+    async fn publish_version(&self, package: &NpmPackage, version: &NpmPackageVersion, provenance: Option<&NpmProvenance>, dist_tags: &[String]) -> Result<Uuid, DomainError> {
         if self.was_unpublished(package.package_repository_id, &package.name, &version.version).await? {
             return Err(DomainError::NpmVersionAlreadyExists);
         }
@@ -139,10 +142,22 @@ impl NpmPackageRepositoryPort for FakePackages {
         let mut stored = version.clone();
         stored.npm_package_id = package_id;
         self.insert_version(&stored).await?;
+        if let Some(provenance) = provenance {
+            self.provenances.lock().unwrap().insert(stored.id, provenance.clone());
+        }
         for tag in dist_tags {
             self.set_dist_tag(package_id, tag, &version.version).await?;
         }
         Ok(package_id)
+    }
+    async fn find_provenance(&self, npm_package_id: Uuid, version: &NpmVersion) -> Result<Option<NpmProvenance>, DomainError> {
+        let Some(id) = self.versions.lock().unwrap().get(&(npm_package_id, version.as_str())).map(|v| v.id) else { return Ok(None) };
+        Ok(self.provenances.lock().unwrap().get(&id).cloned())
+    }
+    async fn list_provenance_types(&self, npm_package_id: Uuid) -> Result<HashMap<Uuid, String>, DomainError> {
+        let provenances = self.provenances.lock().unwrap();
+        let versions = self.versions.lock().unwrap();
+        Ok(versions.values().filter(|v| v.npm_package_id == npm_package_id).filter_map(|v| Some((v.id, provenances.get(&v.id)?.predicate_type.clone()))).collect())
     }
     async fn unpublish_version(&self, repository_id: Uuid, name: &artiferris_domain::npm_package::NpmPackageName, version: &NpmVersion) -> Result<UnpublishVersionOutcome, DomainError> {
         let Some(package) = self.find_package(repository_id, name).await? else {

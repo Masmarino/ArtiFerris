@@ -28,6 +28,14 @@ struct NpmVersionDetailResponse {
     deprecated: bool,
     deprecated_message: Option<String>,
     shasum: String,
+    provenance: Option<NpmProvenanceResponse>,
+}
+
+#[derive(Serialize)]
+struct NpmProvenanceResponse {
+    /// Always `unverified` for now: the bundle is about this tarball, but its signature was not checked.
+    status: &'static str,
+    predicate_type: String,
 }
 
 #[derive(Serialize)]
@@ -86,6 +94,7 @@ pub(super) async fn get_npm_package_details(
                 deprecated: v.deprecated,
                 deprecated_message: v.deprecated_message,
                 shasum: v.shasum,
+                provenance: v.provenance_predicate_type.map(|predicate_type| NpmProvenanceResponse { status: "unverified", predicate_type }),
             })
             .collect(),
         dist_tags: details.dist_tags.into_iter().map(|t| NpmDistTagDetailResponse { tag: t.tag, version: t.version }).collect(),
@@ -1018,6 +1027,24 @@ mod tests {
         let response = app.oneshot(Request::builder().uri(format!("/api/repositories/{repo_id}/packages/npm/widget")).body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::OK);
         serde_json::from_slice(&axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap()
+    }
+
+    #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
+    async fn package_details_say_that_a_provenance_is_unverified(pool: sqlx::PgPool) {
+        let state = AppState::build(pool.clone(), &test_config());
+        let repo_id = public_npm_package(&state, serde_json::json!({})).await;
+        let app = build_router(state);
+        assert_eq!(details_json(app.clone(), repo_id).await["versions"][0]["provenance"], serde_json::Value::Null);
+
+        sqlx::query("INSERT INTO npm_version_attestations (version_id, predicate_type, bundle) SELECT id, 'https://slsa.dev/provenance/v1', '{}' FROM npm_package_versions")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            details_json(app, repo_id).await["versions"][0]["provenance"],
+            serde_json::json!({ "status": "unverified", "predicate_type": "https://slsa.dev/provenance/v1" })
+        );
     }
 
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]

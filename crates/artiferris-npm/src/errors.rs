@@ -11,7 +11,7 @@ pub fn npm_error_response(error: ApplicationError) -> (StatusCode, Json<serde_js
     let status = match &error {
         ApplicationError::PackageVersionExists => StatusCode::CONFLICT,
         ApplicationError::NpmPackageNotFound | ApplicationError::NpmVersionNotFound => StatusCode::NOT_FOUND,
-        ApplicationError::InvalidNpmPayload(_) => StatusCode::BAD_REQUEST,
+        ApplicationError::InvalidNpmPayload(_) | ApplicationError::InvalidNpmProvenance(_) => StatusCode::BAD_REQUEST,
         ApplicationError::StorageQuotaExceeded => StatusCode::INSUFFICIENT_STORAGE,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };

@@ -44,6 +44,7 @@ const NPM_DETAILS: NpmPackageDetails = {
       deprecated: false,
       deprecated_message: null,
       shasum: 'abc',
+      provenance: { status: 'unverified', predicate_type: 'https://slsa.dev/provenance/v1' },
     },
     {
       version: '2.0.0',
@@ -52,6 +53,7 @@ const NPM_DETAILS: NpmPackageDetails = {
       deprecated: false,
       deprecated_message: null,
       shasum: 'def',
+      provenance: null,
     },
   ],
   dist_tags: [
@@ -156,7 +158,9 @@ export const NpmPackage: Story = {
     expect(canvas.getByRole('heading', { name: 'Usage' })).toBeInTheDocument()
     expect(canvas.getByText('latest → 2.1.0')).toBeInTheDocument()
     expect(canvas.getByText('next → 2.1.0')).toBeInTheDocument()
-    expect(canvas.getByRole('cell', { name: '2.1.0' })).toBeInTheDocument()
+    expect(
+      canvas.getByRole('cell', { name: /^2\.1\.0 Provenance non vérifiée/ }),
+    ).toBeInTheDocument()
     expect(canvas.getByRole('cell', { name: '2.0.0' })).toBeInTheDocument()
     expect(canvas.getByRole('link', { name: '← Retour au dépôt' })).toHaveAttribute(
       'href',
@@ -208,7 +212,9 @@ export const NpmPackageWithoutReadme: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     expect(await canvas.findByText('Aucun README')).toBeInTheDocument()
-    expect(canvas.getByRole('cell', { name: '2.1.0' })).toBeInTheDocument()
+    expect(
+      canvas.getByRole('cell', { name: /^2\.1\.0 Provenance non vérifiée/ }),
+    ).toBeInTheDocument()
   },
 }
 
@@ -231,7 +237,9 @@ export const NpmPackageWithoutDistTags: Story = {
   ],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    expect(await canvas.findByRole('cell', { name: '2.1.0' })).toBeInTheDocument()
+    expect(
+      await canvas.findByRole('cell', { name: /^2\.1\.0 Provenance non vérifiée/ }),
+    ).toBeInTheDocument()
     expect(canvas.queryByText(/→/)).not.toBeInTheDocument()
   },
 }
@@ -350,7 +358,9 @@ export const OrganizationNpmPackage: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     expect(await canvas.findByRole('heading', { name: '@acme/button' })).toBeInTheDocument()
-    expect(canvas.getByRole('cell', { name: '2.1.0' })).toBeInTheDocument()
+    expect(
+      canvas.getByRole('cell', { name: /^2\.1\.0 Provenance non vérifiée/ }),
+    ).toBeInTheDocument()
     expect(canvas.getByRole('link', { name: '← Retour au dépôt' })).toHaveAttribute(
       'href',
       expect.stringMatching(/\/o\/acme\/ui-kit$/),

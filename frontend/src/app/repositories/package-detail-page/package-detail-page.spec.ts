@@ -161,6 +161,39 @@ describe('PackageDetailPage', () => {
     expect(text).toContain('latest → 1.1.0')
   })
 
+  it('says which versions carry a provenance, and that it is not verified', () => {
+    const { fixture, httpMock } = render({ format: 'npm', name: 'left-pad' })
+    const version = (v: string, provenance: object | null) => ({
+      version: v,
+      published_at: '2026-01-02T00:00:00Z',
+      size_bytes: 1,
+      deprecated: false,
+      deprecated_message: null,
+      shasum: 'abc',
+      provenance,
+    })
+    httpMock.expectOne('/api/repositories/repo-1/packages/npm/left-pad').flush({
+      name: 'left-pad',
+      versions: [
+        version('1.1.0', {
+          status: 'unverified',
+          predicate_type: 'https://slsa.dev/provenance/v1',
+        }),
+        version('1.0.0', null),
+      ],
+      dist_tags: [{ tag: 'latest', version: '1.1.0' }],
+      readme_html: null,
+      registry_url: 'http://localhost:4200/npm/u/alice/repo-1/',
+    })
+    flushAudit(httpMock, 'repo-1', 'left-pad')
+    flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.1.0')
+    fixture.detectChanges()
+
+    const rows = [...fixture.nativeElement.querySelectorAll('.package-detail__table tbody tr')]
+    expect(rows.map((row) => !!row.querySelector('app-provenance-badge'))).toEqual([true, false])
+    expect(rows[0].textContent).toContain('Provenance non vérifiée')
+  })
+
   it('scans the newest published version when the package has no latest tag', () => {
     const { fixture, httpMock } = render({ format: 'npm', name: 'left-pad' })
     const version = (v: string, published_at: string) => ({

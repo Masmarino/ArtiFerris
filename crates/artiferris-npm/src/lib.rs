@@ -20,6 +20,7 @@ pub fn router(state: NpmState) -> axum::Router {
         .merge(routes::dist_tags::router())
         .merge(routes::search::router())
         .merge(routes::advisories::router())
+        .merge(routes::attestations::router())
         // Real `npm audit` sends its bulk request gzip-compressed, which axum would reject with a 400. Handlers read
         // their own bodies after authorizing and cap them at their own limit (`body::read_json`), applied to the
         // decompressed bytes.

@@ -37,6 +37,7 @@ const NPM_DETAILS = {
       deprecated: false,
       deprecated_message: null,
       shasum: 'abc',
+      provenance: null,
     },
   ],
   dist_tags: [{ tag: 'latest', version: '1.0.0' }],
@@ -251,6 +252,24 @@ describe('PublicPackagePage', () => {
 
     expect(fixture.nativeElement.textContent).toContain('latest → 1.0.0')
     expect(fixture.nativeElement.textContent).toContain('1.0.0')
+  })
+
+  it('marks a version published with a provenance as unverified', async () => {
+    const plain = await render()
+    expect(plain.fixture.nativeElement.querySelector('app-provenance-badge')).toBeNull()
+
+    TestBed.resetTestingModule()
+    const provenance = {
+      status: 'unverified',
+      predicate_type: 'https://slsa.dev/provenance/v1',
+    } as const
+    const signed = await render(undefined, {
+      npmPackageDetails: () =>
+        of({ ...NPM_DETAILS, versions: [{ ...NPM_DETAILS.versions[0], provenance }] }),
+    })
+    expect(
+      signed.fixture.nativeElement.querySelector('app-provenance-badge').textContent,
+    ).toContain('Provenance non vérifiée')
   })
 
   it('shows the weekly downloads of an npm package under its name', async () => {

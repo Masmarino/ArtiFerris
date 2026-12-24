@@ -33,6 +33,8 @@ pub enum ApplicationError {
     NpmVersionNotFound,
     #[error("invalid tarball or manifest: {0}")]
     InvalidNpmPayload(String),
+    #[error("invalid provenance: {0}")]
+    InvalidNpmProvenance(String),
     #[error("blob with this digest already exists")]
     DockerBlobAlreadyExists,
     #[error("blob not found")]
@@ -139,6 +141,7 @@ impl ApplicationError {
             Self::NpmPackageNotFound => "npm_package_not_found",
             Self::NpmVersionNotFound => "npm_version_not_found",
             Self::InvalidNpmPayload(..) => "invalid_npm_payload",
+            Self::InvalidNpmProvenance(..) => "invalid_npm_provenance",
             Self::DockerBlobAlreadyExists => "docker_blob_already_exists",
             Self::DockerBlobNotFound => "docker_blob_not_found",
             Self::DockerManifestNotFound => "docker_manifest_not_found",

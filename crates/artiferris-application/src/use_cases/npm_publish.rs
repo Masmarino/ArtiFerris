@@ -13,6 +13,7 @@ use sha2::Sha512;
 use uuid::Uuid;
 
 use crate::error::ApplicationError;
+use crate::use_cases::npm_provenance::parse_provenance;
 
 /// It is served back in every metadata response, anonymous ones included.
 const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
@@ -37,7 +38,7 @@ impl PublishNpmPackageUseCase {
     }
 
     /// `dist_tags` are the tags the publisher asked for (`--tag`); with none a stable version moves `latest` and a
-    /// prerelease moves nothing.
+    /// prerelease moves nothing. `provenance` is the Sigstore bundle sent next to the tarball, as raw JSON.
     #[allow(clippy::too_many_arguments)]
     pub async fn execute(
         &self,
@@ -46,6 +47,7 @@ impl PublishNpmPackageUseCase {
         version: &NpmVersion,
         manifest: serde_json::Value,
         tarball_bytes: Bytes,
+        provenance: Option<&str>,
         dist_tags: &[String],
         publisher_id: Uuid,
     ) -> Result<Uuid, ApplicationError> {
@@ -75,13 +77,13 @@ impl PublishNpmPackageUseCase {
         // Hashing a tarball is CPU-bound: off the async executor. `Bytes::clone()` is a refcount bump, not a copy. Done
         // before the quota lock and before the storage key, which needs the shasum.
         let tarball_for_hashing = tarball_bytes.clone();
-        let (shasum, integrity) = tokio::task::spawn_blocking(move || {
-            let shasum = hex::encode(Sha1::digest(&tarball_for_hashing));
-            let integrity = format!("sha512-{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, Sha512::digest(&tarball_for_hashing)));
-            (shasum, integrity)
+        let (shasum, sha512) = tokio::task::spawn_blocking(move || {
+            (hex::encode(Sha1::digest(&tarball_for_hashing)), Sha512::digest(&tarball_for_hashing))
         })
         .await
         .map_err(|e| artiferris_domain::error::DomainError::Infrastructure(e.to_string()))?;
+        let integrity = format!("sha512-{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, sha512));
+        let provenance = provenance.map(|raw| parse_provenance(raw, name, version, &sha512)).transpose()?;
 
         let quota_bytes = self.repositories.find_by_id(repository_id).await?.and_then(|repo| repo.quota_bytes);
 
@@ -139,7 +141,7 @@ impl PublishNpmPackageUseCase {
         } else {
             Vec::new()
         };
-        let package_id = match self.packages.publish_version(&package, &npm_version, &tags_to_set).await {
+        let package_id = match self.packages.publish_version(&package, &npm_version, provenance.as_ref(), &tags_to_set).await {
             Ok(package_id) => package_id,
             Err(e) => {
                 // The tarball goes unless the commit itself failed: its outcome is unknown, and deleting the file of a row
@@ -195,7 +197,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         let name = NpmPackageName::parse("left-pad").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
-        use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), &[], Uuid::new_v4()).await.unwrap();
+        use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), None, &[], Uuid::new_v4()).await.unwrap();
 
         let package = packages.packages.lock().unwrap().get(&(repository_id, name.as_str().to_string())).cloned().expect("package should have been created");
         let latest = packages.dist_tags.lock().unwrap().get(&(package.id, "latest".to_string())).cloned();
@@ -219,8 +221,8 @@ mod tests {
         let v1 = NpmVersion::parse("1.0.0").unwrap();
         let v2 = NpmVersion::parse("2.0.0").unwrap();
 
-        use_case.execute(repository_id, &name, &v1, serde_json::json!({}), Bytes::from_static(b"v1-bytes"), &[], Uuid::new_v4()).await.unwrap();
-        use_case.execute(repository_id, &name, &v2, serde_json::json!({}), Bytes::from_static(b"v2-bytes"), &[], Uuid::new_v4()).await.unwrap();
+        use_case.execute(repository_id, &name, &v1, serde_json::json!({}), Bytes::from_static(b"v1-bytes"), None, &[], Uuid::new_v4()).await.unwrap();
+        use_case.execute(repository_id, &name, &v2, serde_json::json!({}), Bytes::from_static(b"v2-bytes"), None, &[], Uuid::new_v4()).await.unwrap();
 
         let package = packages.packages.lock().unwrap().get(&(repository_id, name.as_str().to_string())).cloned().expect("package should have been created");
         let key1 = packages.versions.lock().unwrap().get(&(package.id, "1.0.0".to_string())).unwrap().tarball_storage_key.clone();
@@ -249,7 +251,7 @@ mod tests {
         let name = NpmPackageName::parse("@myscope/mypkg").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
 
-        use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"bytes"), &[], Uuid::new_v4()).await.unwrap();
+        use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"bytes"), None, &[], Uuid::new_v4()).await.unwrap();
 
         let package = packages.packages.lock().unwrap().get(&(repository_id, name.as_str().to_string())).cloned().expect("package should have been created");
         let key = packages.versions.lock().unwrap().get(&(package.id, "1.0.0".to_string())).unwrap().tarball_storage_key.clone();
@@ -278,7 +280,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         let version = NpmVersion::parse("1.0.0").unwrap();
 
-        let result = use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), &[], Uuid::new_v4()).await;
+        let result = use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), None, &[], Uuid::new_v4()).await;
 
         assert!(result.is_ok(), "a maximum-length npm package name must still be publishable, got {result:?}");
         let package = packages.packages.lock().unwrap().get(&(repository_id, name.as_str().to_string())).cloned().expect("package should have been created");
@@ -300,7 +302,7 @@ mod tests {
             let version = NpmVersion::parse(version).unwrap();
             let use_case = &use_case;
             let name = &name;
-            async move { use_case.execute(repository_id, name, &version, serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), &[], publisher).await }
+            async move { use_case.execute(repository_id, name, &version, serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), None, &[], publisher).await }
         };
 
         publish("1.0.0").await.unwrap();
@@ -318,7 +320,7 @@ mod tests {
         let removed = NpmVersion::parse("1.0.0").unwrap();
         packages.unpublished.lock().unwrap().insert((repository_id, name.as_str().to_string(), removed.as_str()));
 
-        let result = use_case.execute(repository_id, &name, &NpmVersion::parse("1.0.0+b1").unwrap(), serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), &[], publisher).await;
+        let result = use_case.execute(repository_id, &name, &NpmVersion::parse("1.0.0+b1").unwrap(), serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), None, &[], publisher).await;
 
         assert!(matches!(result, Err(ApplicationError::PackageVersionExists)), "{result:?}");
     }
@@ -331,7 +333,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         let name = NpmPackageName::parse("left-pad").unwrap();
         let publisher = Uuid::new_v4();
-        use_case.execute(repository_id, &name, &NpmVersion::parse("0.0.1").unwrap(), serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), &[], publisher).await.unwrap();
+        use_case.execute(repository_id, &name, &NpmVersion::parse("0.0.1").unwrap(), serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), None, &[], publisher).await.unwrap();
         let package = packages.packages.lock().unwrap().get(&(repository_id, name.as_str().to_string())).cloned().unwrap();
         let template = packages.versions.lock().unwrap().values().next().cloned().unwrap();
         for patch in 1..artiferris_domain::npm_package::MAX_VERSIONS_PER_PACKAGE {
@@ -341,7 +343,7 @@ mod tests {
             packages.versions.lock().unwrap().insert((package.id, filler.version.as_str()), filler);
         }
 
-        let result = use_case.execute(repository_id, &name, &NpmVersion::parse("2.0.0").unwrap(), serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), &[], publisher).await;
+        let result = use_case.execute(repository_id, &name, &NpmVersion::parse("2.0.0").unwrap(), serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), None, &[], publisher).await;
 
         assert!(matches!(result, Err(ApplicationError::InvalidNpmPayload(_))), "{result:?}");
     }
@@ -353,8 +355,8 @@ mod tests {
         let name = NpmPackageName::parse("left-pad").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
         let publisher = Uuid::new_v4();
-        use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), &[], publisher).await.unwrap();
-        let result = use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"other-bytes"), &[], publisher).await;
+        use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"tarball-bytes"), None, &[], publisher).await.unwrap();
+        let result = use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"other-bytes"), None, &[], publisher).await;
         assert!(matches!(result, Err(ApplicationError::PackageVersionExists)));
     }
 
@@ -369,8 +371,8 @@ mod tests {
         let stable = NpmVersion::parse("1.0.0").unwrap();
         let prerelease = NpmVersion::parse("2.0.0-beta.1").unwrap();
         let publisher = Uuid::new_v4();
-        use_case.execute(repository_id, &name, &stable, serde_json::json!({}), Bytes::from_static(b"a"), &[], publisher).await.unwrap();
-        use_case.execute(repository_id, &name, &prerelease, serde_json::json!({}), Bytes::from_static(b"b"), &[], publisher).await.unwrap();
+        use_case.execute(repository_id, &name, &stable, serde_json::json!({}), Bytes::from_static(b"a"), None, &[], publisher).await.unwrap();
+        use_case.execute(repository_id, &name, &prerelease, serde_json::json!({}), Bytes::from_static(b"b"), None, &[], publisher).await.unwrap();
 
         let package = packages.packages.lock().unwrap().get(&(repository_id, name.as_str().to_string())).cloned().expect("package should have been created");
         let latest = packages.dist_tags.lock().unwrap().get(&(package.id, "latest".to_string())).cloned();
@@ -406,7 +408,7 @@ mod tests {
         let name = NpmPackageName::parse("left-pad").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
 
-        let result = use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"0123456789"), &[], Uuid::new_v4()).await;
+        let result = use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"0123456789"), None, &[], Uuid::new_v4()).await;
 
         assert!(matches!(result, Err(ApplicationError::StorageQuotaExceeded)), "got {result:?}");
     }
@@ -423,7 +425,7 @@ mod tests {
         let name = NpmPackageName::parse("left-pad").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
 
-        let result = use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"0123456789"), &[], Uuid::new_v4()).await;
+        let result = use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"0123456789"), None, &[], Uuid::new_v4()).await;
 
         assert!(result.is_ok(), "got {result:?}");
     }
@@ -435,7 +437,7 @@ mod tests {
         let name = NpmPackageName::parse("left-pad").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
 
-        let result = use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"0123456789"), &[], Uuid::new_v4()).await;
+        let result = use_case.execute(repository_id, &name, &version, serde_json::json!({}), Bytes::from_static(b"0123456789"), None, &[], Uuid::new_v4()).await;
 
         assert!(result.is_ok(), "got {result:?}");
     }
@@ -481,7 +483,7 @@ mod tests {
                     let packages = Arc::new(FakePackages::new());
                     let events = Arc::new(FakeEvents::new());
                     let use_case = PublishNpmPackageUseCase::new(packages, storage, repositories.clone(), repositories, events);
-                    use_case.execute(repository_id, &name, &version, serde_json::json!({}), tarball, &[], Uuid::new_v4()).await
+                    use_case.execute(repository_id, &name, &version, serde_json::json!({}), tarball, None, &[], Uuid::new_v4()).await
                 })
             })
         };
@@ -582,7 +584,7 @@ mod tests {
         ));
         let use_case_a = PublishNpmPackageUseCase::new(Arc::new(FakePackages::new()), paused_storage, repositories_a.clone(), repositories_a, Arc::new(FakeEvents::new()));
         let name_a = name.clone();
-        let handle_a = tokio::spawn(async move { use_case_a.execute(repository_id, &name_a, &version_a, serde_json::json!({}), tarball_a, &[], Uuid::new_v4()).await });
+        let handle_a = tokio::spawn(async move { use_case_a.execute(repository_id, &name_a, &version_a, serde_json::json!({}), tarball_a, None, &[], Uuid::new_v4()).await });
 
         entered_write.notified().await;
 
@@ -592,7 +594,7 @@ mod tests {
         ));
         let use_case_b = PublishNpmPackageUseCase::new(Arc::new(FakePackages::new()), real_storage, repositories_b.clone(), repositories_b, Arc::new(FakeEvents::new()));
         let name_b = name.clone();
-        let handle_b = tokio::spawn(async move { use_case_b.execute(repository_id, &name_b, &version_b, serde_json::json!({}), tarball_b, &[], Uuid::new_v4()).await });
+        let handle_b = tokio::spawn(async move { use_case_b.execute(repository_id, &name_b, &version_b, serde_json::json!({}), tarball_b, None, &[], Uuid::new_v4()).await });
 
         let mut observed_blocked = false;
         for _ in 0..500 {
@@ -677,7 +679,7 @@ mod tests {
         let version_a = version.clone();
         let tarball_a_for_task = tarball_a.clone();
         let handle_a =
-            tokio::spawn(async move { use_case_a.execute(repository_id, &name_a, &version_a, serde_json::json!({"from": "A"}), tarball_a_for_task, &[], publisher_id).await });
+            tokio::spawn(async move { use_case_a.execute(repository_id, &name_a, &version_a, serde_json::json!({"from": "A"}), tarball_a_for_task, None, &[], publisher_id).await });
 
         entered_write.notified().await;
 
@@ -689,7 +691,7 @@ mod tests {
             Arc::new(FakeRepositoryQuotaLock::new()),
             Arc::new(FakeEvents::new()),
         );
-        let result_b = use_case_b.execute(repository_id, &name, &version, serde_json::json!({"from": "B"}), tarball_b.clone(), &[], publisher_id).await;
+        let result_b = use_case_b.execute(repository_id, &name, &version, serde_json::json!({"from": "B"}), tarball_b.clone(), None, &[], publisher_id).await;
         assert!(result_b.is_ok(), "publish B, racing A with no lock in its way, must succeed, got {result_b:?}");
 
         release_write.notify_one();
@@ -748,7 +750,7 @@ mod tests {
         let version_a = version.clone();
         let tarball_a_for_task = tarball.clone();
         let handle_a =
-            tokio::spawn(async move { use_case_a.execute(repository_id, &name_a, &version_a, serde_json::json!({"from": "A"}), tarball_a_for_task, &[], publisher_id).await });
+            tokio::spawn(async move { use_case_a.execute(repository_id, &name_a, &version_a, serde_json::json!({"from": "A"}), tarball_a_for_task, None, &[], publisher_id).await });
 
         entered_write.notified().await;
 
@@ -760,7 +762,7 @@ mod tests {
             Arc::new(FakeRepositoryQuotaLock::new()),
             Arc::new(FakeEvents::new()),
         );
-        let result_b = use_case_b.execute(repository_id, &name, &version, serde_json::json!({"from": "B"}), tarball.clone(), &[], publisher_id).await;
+        let result_b = use_case_b.execute(repository_id, &name, &version, serde_json::json!({"from": "B"}), tarball.clone(), None, &[], publisher_id).await;
         assert!(result_b.is_ok(), "publish B, racing A with identical bytes, must succeed, got {result_b:?}");
 
         release_write.notify_one();
@@ -812,7 +814,7 @@ mod tests {
         let packages = Arc::new(PostgresNpmPackageRepository::new(pool.clone()));
         let name = NpmPackageName::parse("left-pad").unwrap();
         let publish_first = PublishNpmPackageUseCase::new(packages.clone(), real_storage.clone(), Arc::new(FakeRepositories::new()), Arc::new(FakeRepositoryQuotaLock::new()), Arc::new(FakeEvents::new()));
-        publish_first.execute(repository_id, &name, &NpmVersion::parse("1.0.0").unwrap(), serde_json::json!({}), Bytes::from_static(b"first"), &[], publisher_id).await.unwrap();
+        publish_first.execute(repository_id, &name, &NpmVersion::parse("1.0.0").unwrap(), serde_json::json!({}), Bytes::from_static(b"first"), None, &[], publisher_id).await.unwrap();
 
         let entered_write = Arc::new(tokio::sync::Notify::new());
         let release_write = Arc::new(tokio::sync::Notify::new());
@@ -820,7 +822,7 @@ mod tests {
         let publish_second = PublishNpmPackageUseCase::new(packages.clone(), pausing_storage, Arc::new(FakeRepositories::new()), Arc::new(FakeRepositoryQuotaLock::new()), Arc::new(FakeEvents::new()));
         let second = {
             let name = name.clone();
-            tokio::spawn(async move { publish_second.execute(repository_id, &name, &NpmVersion::parse("2.0.0").unwrap(), serde_json::json!({}), Bytes::from_static(b"second"), &[], publisher_id).await })
+            tokio::spawn(async move { publish_second.execute(repository_id, &name, &NpmVersion::parse("2.0.0").unwrap(), serde_json::json!({}), Bytes::from_static(b"second"), None, &[], publisher_id).await })
         };
         entered_write.notified().await;
         UnpublishNpmPackageUseCase::new(packages.clone(), real_storage.clone(), Arc::new(FakeEvents::new()))
@@ -857,7 +859,7 @@ mod tests {
     async fn publish_with(use_case: &PublishNpmPackageUseCase, repository_id: Uuid, version: &str, manifest: serde_json::Value, tags: &[&str]) -> Result<Uuid, ApplicationError> {
         let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
         use_case
-            .execute(repository_id, &NpmPackageName::parse("left-pad").unwrap(), &NpmVersion::parse(version).unwrap(), manifest, Bytes::from_static(b"tarball"), &tags, Uuid::new_v4())
+            .execute(repository_id, &NpmPackageName::parse("left-pad").unwrap(), &NpmVersion::parse(version).unwrap(), manifest, Bytes::from_static(b"tarball"), None, &tags, Uuid::new_v4())
             .await
     }
 

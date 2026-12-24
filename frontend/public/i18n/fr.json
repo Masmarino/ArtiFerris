@@ -53,6 +53,7 @@
       "package_version_exists": "Cette version du paquet existe déjà et ne peut pas être republiée.",
       "npm_package_not_found": "Paquet introuvable.",
       "invalid_npm_payload": "Archive ou manifeste npm invalide.",
+      "invalid_npm_provenance": "Provenance invalide.",
       "docker_blob_already_exists": "Un blob avec cette empreinte existe déjà.",
       "docker_blob_not_found": "Blob introuvable.",
       "docker_manifest_not_found": "Manifeste introuvable.",
@@ -849,6 +850,10 @@
     "deprecatedLabel": "Déprécié : {{ reason }}",
     "noReason": "aucune raison fournie",
     "deprecated": "déprécié",
+    "provenance": {
+      "unverified": "Provenance non vérifiée",
+      "unverifiedHint": "Cette version a été publiée avec une provenance. ArtiFerris la conserve et la sert, mais n'a pas vérifié sa signature."
+    },
     "pageOf": "Page {{ page }} sur {{ total }}",
     "tags_one": "{{ count }} tag",
     "tags_other": "{{ count }} tags",
