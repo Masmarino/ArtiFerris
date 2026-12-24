@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use chrono::Utc;
+use time::OffsetDateTime;
 use artiferris_domain::audit::{EventPublisherPort, NpmPackageEvent};
 use artiferris_domain::npm_package::{
     NpmPackage, NpmPackageName, NpmPackageOrigin, NpmPackageRepositoryPort, NpmPackageVersion, NpmVersion, validate_dist_tag,
@@ -112,8 +112,8 @@ impl PublishNpmPackageUseCase {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: name.clone(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -129,7 +129,7 @@ impl PublishNpmPackageUseCase {
             deprecated: false,
             deprecated_message: None,
             published_by: Some(publisher_id),
-            published_at: Utc::now(),
+            published_at: OffsetDateTime::now_utc(),
             origin: NpmPackageOrigin::Local,
         };
         let tags_to_set: Vec<String> = if !dist_tags.is_empty() {

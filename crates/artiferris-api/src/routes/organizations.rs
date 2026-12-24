@@ -1117,7 +1117,7 @@ mod tests {
             display_name: "alice".to_string(),
             is_public: false,
             is_personal: true,
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         };
         state.organizations.create(&personal).await.unwrap();
         let token = bearer(&state, public_org.id, "admin", "sup3r-s3cret!", true).await;

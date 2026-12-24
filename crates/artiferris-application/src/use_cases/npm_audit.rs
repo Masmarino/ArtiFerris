@@ -194,7 +194,7 @@ impl BulkAuditNpmPackagesUseCase {
 mod tests {
     use super::*;
     use crate::use_cases::npm_test_support::{FakeNpmAudit, FakePackages};
-    use chrono::Utc;
+    use time::OffsetDateTime;
     use artiferris_domain::npm_package::{NpmPackage, NpmPackageOrigin, NpmPackageVersion, NpmVersion};
     use artiferris_domain::npm_audit::NpmAuditPort;
 
@@ -228,8 +228,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: name.clone(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -247,7 +247,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: Utc::now(),
+                published_at: OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -314,7 +314,7 @@ mod tests {
         let audit = Arc::new(FakeNpmAudit::new(vec![sample_advisory(1)]));
         let repository_id = Uuid::new_v4();
         let name = NpmPackageName::parse("left-pad").unwrap();
-        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         packages.create_package(&package).await.unwrap();
         for version in versions {
             publish(&packages, package.id, version).await;
@@ -323,10 +323,10 @@ mod tests {
     }
 
     async fn publish(packages: &FakePackages, package_id: Uuid, version: &str) {
-        publish_at(packages, package_id, version, Utc::now()).await;
+        publish_at(packages, package_id, version, OffsetDateTime::now_utc()).await;
     }
 
-    async fn publish_at(packages: &FakePackages, package_id: Uuid, version: &str, published_at: chrono::DateTime<Utc>) {
+    async fn publish_at(packages: &FakePackages, package_id: Uuid, version: &str, published_at: time::OffsetDateTime) {
         packages
             .insert_version(&NpmPackageVersion {
                 id: Uuid::new_v4(),
@@ -418,7 +418,7 @@ mod tests {
 
     async fn add_package(packages: &FakePackages, repository_id: Uuid, name: &str) -> NpmPackageName {
         let parsed = NpmPackageName::parse(name).unwrap();
-        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: parsed.clone(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: parsed.clone(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         packages.create_package(&package).await.unwrap();
         publish(packages, package.id, "1.0.0").await;
         parsed
@@ -532,7 +532,7 @@ mod tests {
     async fn only_the_newest_versions_are_read_and_sent_to_npm() {
         let (packages, audit, repository_id, name, package_id) = package_with_versions(&[]).await;
         for i in 0..300 {
-            publish_at(&packages, package_id, &format!("1.0.{i}"), Utc::now() - chrono::Duration::seconds(1000 - i)).await;
+            publish_at(&packages, package_id, &format!("1.0.{i}"), OffsetDateTime::now_utc() - time::Duration::seconds(1000 - i)).await;
         }
         let use_case = AuditNpmPackageUseCase::new(packages.clone(), audit.clone());
 

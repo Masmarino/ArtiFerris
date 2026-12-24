@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use chrono::{Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use artiferris_domain::docker_registry::{DockerBlobStorePort, DockerUploadSessionPort};
 
 use crate::error::ApplicationError;
@@ -29,7 +29,7 @@ impl SweepExpiredDockerUploadsUseCase {
 
     pub async fn execute(&self) -> Result<UploadSweepReport, ApplicationError> {
         let sessions_removed = self.sessions.sweep_expired_uploads().await?;
-        let blobs = self.blobs.sweep_unreferenced_blobs(Utc::now() - UNREFERENCED_BLOB_GRACE).await?;
+        let blobs = self.blobs.sweep_unreferenced_blobs(OffsetDateTime::now_utc() - UNREFERENCED_BLOB_GRACE).await?;
         Ok(UploadSweepReport { sessions_removed, blob_links_removed: blobs.links_removed, blobs_removed: blobs.blobs_removed, temp_files_removed: blobs.temp_files_removed })
     }
 }

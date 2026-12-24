@@ -5,7 +5,7 @@ use axum::RequestPartsExt;
 use axum_extra::headers::authorization::Bearer;
 use axum_extra::headers::Authorization;
 use axum_extra::TypedHeader;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::user::{TokenIssuerPort, User};
 use uuid::Uuid;
 
@@ -19,7 +19,7 @@ pub struct AuthUser {
     pub is_super_admin: bool,
     pub is_organization_admin: bool,
     pub organization_id: Uuid,
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
 }
 
 impl FromRequestParts<AppState> for AuthUser {
@@ -107,7 +107,7 @@ mod tests {
     async fn a_valid_token_for_an_existing_user_succeeds(pool: sqlx::PgPool) {
         let state = AppState::build(pool, &test_config());
         let user_id = state.create_user.execute(Uuid::parse_str(PUBLIC_ORG).unwrap(), "florian", "sup3r-s3cret!", false).await.unwrap();
-        let token = state.token_issuer.issue(user_id, chrono::Duration::hours(12)).unwrap();
+        let token = state.token_issuer.issue(user_id, time::Duration::hours(12)).unwrap();
         let app = router(state);
 
         let response = app.oneshot(Request::builder().uri("/").header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap()).await.unwrap();
@@ -152,7 +152,7 @@ mod tests {
         let state = AppState::build(pool, &test_config());
         let user_id = state.create_user.execute(Uuid::parse_str(PUBLIC_ORG).unwrap(), "florian", "sup3r-s3cret!", false).await.unwrap();
         // Well past the ~60s clock-skew leeway jsonwebtoken allows.
-        let token = state.token_issuer.issue(user_id, chrono::Duration::seconds(-300)).unwrap();
+        let token = state.token_issuer.issue(user_id, time::Duration::seconds(-300)).unwrap();
         let app = router(state);
 
         let response = app.oneshot(Request::builder().uri("/").header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap()).await.unwrap();
@@ -164,7 +164,7 @@ mod tests {
     async fn a_token_for_a_deleted_user_is_rejected(pool: sqlx::PgPool) {
         let state = AppState::build(pool, &test_config());
         let user_id = state.create_user.execute(Uuid::parse_str(PUBLIC_ORG).unwrap(), "florian", "sup3r-s3cret!", false).await.unwrap();
-        let token = state.token_issuer.issue(user_id, chrono::Duration::hours(12)).unwrap();
+        let token = state.token_issuer.issue(user_id, time::Duration::hours(12)).unwrap();
         state.delete_user.execute(user_id, None).await.unwrap();
         let app = router(state);
 
@@ -177,7 +177,7 @@ mod tests {
     async fn a_token_issued_before_a_password_change_is_rejected(pool: sqlx::PgPool) {
         let state = AppState::build(pool, &test_config());
         let user_id = state.create_user.execute(Uuid::parse_str(PUBLIC_ORG).unwrap(), "florian", "sup3r-s3cret!", false).await.unwrap();
-        let token = state.token_issuer.issue(user_id, chrono::Duration::hours(12)).unwrap();
+        let token = state.token_issuer.issue(user_id, time::Duration::hours(12)).unwrap();
 
         // Force a real gap past iat's whole-second precision, or the ordering is ambiguous.
         tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
@@ -195,7 +195,7 @@ mod tests {
         let user_id = state.create_user.execute(Uuid::parse_str(PUBLIC_ORG).unwrap(), "florian", "sup3r-s3cret!", false).await.unwrap();
 
         state.users.update_password(user_id, "new-hash".to_string(), None).await.unwrap();
-        let token = state.token_issuer.issue(user_id, chrono::Duration::hours(12)).unwrap();
+        let token = state.token_issuer.issue(user_id, time::Duration::hours(12)).unwrap();
         let app = router(state);
 
         let response = app.oneshot(Request::builder().uri("/").header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap()).await.unwrap();

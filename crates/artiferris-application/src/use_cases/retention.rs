@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use artiferris_domain::docker_registry::{Digest, DockerImageName, DockerManifestRepositoryPort};
 use artiferris_domain::npm_package::NpmPackageRepositoryPort;
 use artiferris_domain::package_repository::{PackageRepositoryQueryPort, RepositoryFormat, RepositoryType};
@@ -109,7 +109,7 @@ impl SweepRetentionUseCase {
     /// Ranks tags by when the tag itself was set (a rollback makes the old digest the newest) and deletes everything past
     /// `keep_n`, except `latest`. On a hosted repository it then reclaims manifests no tag or manifest list references.
     async fn sweep_docker(&self, repository_id: Uuid, keep_n: usize, reclaim_untagged: bool, report: &mut RetentionSweepReport) -> Result<(), ApplicationError> {
-        let mut tags_by_image: std::collections::HashMap<DockerImageName, Vec<(String, Digest, DateTime<Utc>)>> = std::collections::HashMap::new();
+        let mut tags_by_image: std::collections::HashMap<DockerImageName, Vec<(String, Digest, OffsetDateTime)>> = std::collections::HashMap::new();
         for (image_name, tag, digest, updated_at) in self.docker_manifests.list_repository_tag_updates(repository_id).await? {
             tags_by_image.entry(image_name).or_default().push((tag, digest, updated_at));
         }
@@ -143,7 +143,7 @@ impl SweepRetentionUseCase {
         if !reclaim_untagged {
             return Ok(());
         }
-        let untagged_before = Utc::now() - UNTAGGED_MANIFEST_GRACE;
+        let untagged_before = OffsetDateTime::now_utc() - UNTAGGED_MANIFEST_GRACE;
         for (image_name, digest) in self.docker_manifests.list_untagged_manifests(repository_id, untagged_before).await? {
             if let Ok(true) = self.delete_docker_manifest.execute_if_untagged(repository_id, &image_name, &digest, untagged_before, RETENTION_SWEEP_ACTOR).await {
                 report.docker_untagged_manifests_deleted += 1;
@@ -158,7 +158,7 @@ mod tests {
     use super::*;
     use crate::use_cases::docker_test_support::{FakeDockerBlobStore, FakeDockerEvents, FakeDockerManifestRepository, FakeRepositories as FakeDockerRepositories};
     use crate::use_cases::npm_test_support::{FakeEvents, FakePackages, FakeRepositories as FakeNpmRepositories, FakeStorage};
-    use chrono::{Duration, Utc};
+    use time::{Duration, OffsetDateTime};
     use artiferris_domain::docker_registry::{Digest, DockerManifest, DockerMediaType};
     use artiferris_domain::npm_package::{NpmPackage, NpmPackageName, NpmPackageOrigin, NpmPackageVersion, NpmVersion};
     use artiferris_domain::package_repository::{PackageRepositorySummary, RepositoryType};
@@ -198,7 +198,7 @@ mod tests {
         }
     }
 
-    async fn seed_npm_version(packages: &FakePackages, storage: &FakeStorage, repository_id: Uuid, package_id: Uuid, version_str: &str, published_at: chrono::DateTime<Utc>) {
+    async fn seed_npm_version(packages: &FakePackages, storage: &FakeStorage, repository_id: Uuid, package_id: Uuid, version_str: &str, published_at: time::OffsetDateTime) {
         let version = NpmVersion::parse(version_str).unwrap();
         let storage_key = format!("pkg/-/pkg-{version_str}.tgz");
         storage.write(repository_id, &storage_key, b"bytes").await.unwrap();
@@ -248,13 +248,13 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
         packages.create_package(&package).await.unwrap();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         seed_npm_version(&packages, &storage, repository_id, package.id, "1.0.0", now - Duration::days(3)).await;
         seed_npm_version(&packages, &storage, repository_id, package.id, "1.1.0", now - Duration::days(2)).await;
         seed_npm_version(&packages, &storage, repository_id, package.id, "1.2.0", now - Duration::days(1)).await;
@@ -287,14 +287,14 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: healthy_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
         packages.create_package(&package).await.unwrap();
-        seed_npm_version(&packages, &storage, healthy_id, package.id, "1.0.0", Utc::now() - Duration::days(1)).await;
-        seed_npm_version(&packages, &storage, healthy_id, package.id, "2.0.0", Utc::now()).await;
+        seed_npm_version(&packages, &storage, healthy_id, package.id, "1.0.0", OffsetDateTime::now_utc() - Duration::days(1)).await;
+        seed_npm_version(&packages, &storage, healthy_id, package.id, "2.0.0", OffsetDateTime::now_utc()).await;
 
         let use_case = use_case_with(repositories, packages, storage, Arc::new(FakeDockerManifestRepository::new()), Arc::new(FakeDockerBlobStore::new()));
         let report = use_case.execute().await.expect("one repository's failure is logged, not returned");
@@ -314,13 +314,13 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
         packages.create_package(&package).await.unwrap();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         seed_npm_version(&packages, &storage, repository_id, package.id, "1.0.0", now - Duration::days(2)).await;
         seed_npm_version(&packages, &storage, repository_id, package.id, "2.0.0", now).await;
         // An old version still tagged (an LTS line) survives.
@@ -348,13 +348,13 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
         packages.create_package(&package).await.unwrap();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         seed_npm_version(&packages, &storage, repository_id, package.id, "1.0.0", now - Duration::days(2)).await;
         seed_npm_version(&packages, &storage, repository_id, package.id, "1.1.0", now - Duration::days(1)).await;
         seed_npm_version(&packages, &storage, repository_id, package.id, "2.0.0", now).await;
@@ -389,13 +389,13 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
         packages.create_package(&package).await.unwrap();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         for i in 0..5 {
             seed_npm_version(&packages, &storage, repository_id, package.id, &format!("1.{i}.0"), now - Duration::days(i)).await;
         }
@@ -407,7 +407,7 @@ mod tests {
         assert_eq!(packages.list_versions(package.id).await.unwrap().len(), 5);
     }
 
-    fn docker_manifest(repository_id: Uuid, name: &artiferris_domain::docker_registry::DockerImageName, content: &[u8], created_at: chrono::DateTime<Utc>) -> DockerManifest {
+    fn docker_manifest(repository_id: Uuid, name: &artiferris_domain::docker_registry::DockerImageName, content: &[u8], created_at: time::OffsetDateTime) -> DockerManifest {
         DockerManifest {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
@@ -426,7 +426,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         repositories.insert(docker_repo(repository_id, Some(1)));
         let image_name = artiferris_domain::docker_registry::DockerImageName::parse("my-app").unwrap();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
 
         let v1 = docker_manifest(repository_id, &image_name, b"v1", now - Duration::days(2));
         let v2 = docker_manifest(repository_id, &image_name, b"v2", now - Duration::days(1));
@@ -461,7 +461,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         repositories.insert(docker_repo(repository_id, Some(1)));
         let image_name = artiferris_domain::docker_registry::DockerImageName::parse("my-app").unwrap();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
 
         let shared_build = docker_manifest(repository_id, &image_name, b"shared-build", now);
         let v2 = docker_manifest(repository_id, &image_name, b"v2", now - Duration::days(1));
@@ -494,7 +494,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         repositories.insert(docker_repo(repository_id, Some(5)));
         let image_name = artiferris_domain::docker_registry::DockerImageName::parse("my-app").unwrap();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         let manifest = docker_manifest(repository_id, &image_name, b"only-tag", now);
         manifests.insert_manifest(&manifest, &[]).await.unwrap();
         manifests.set_tag(repository_id, &image_name, "1.0.0", manifest.id).await.unwrap();
@@ -526,13 +526,13 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: NpmPackageName::parse("left-pad").unwrap(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
         packages.create_package(&package).await.unwrap();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         seed_npm_version(&packages, &storage, repository_id, package.id, "1.0.0", now - Duration::days(2)).await;
         seed_npm_version(&packages, &storage, repository_id, package.id, "1.1.0", now - Duration::days(1)).await;
         seed_npm_version(&packages, &storage, repository_id, package.id, "1.2.0", now).await;
@@ -546,7 +546,7 @@ mod tests {
         assert!(remaining.iter().any(|v| v.version.as_str() == "1.2.0"), "the newest version must be the one kept");
     }
 
-    async fn tagged_manifest(manifests: &FakeDockerManifestRepository, repository_id: Uuid, image_name: &artiferris_domain::docker_registry::DockerImageName, content: &[u8], created_at: DateTime<Utc>, tag: &str, tagged_at: DateTime<Utc>) -> DockerManifest {
+    async fn tagged_manifest(manifests: &FakeDockerManifestRepository, repository_id: Uuid, image_name: &artiferris_domain::docker_registry::DockerImageName, content: &[u8], created_at: OffsetDateTime, tag: &str, tagged_at: OffsetDateTime) -> DockerManifest {
         let manifest = docker_manifest(repository_id, image_name, content, created_at);
         manifests.insert_manifest(&manifest, &[]).await.unwrap();
         manifests.set_tag_at(repository_id, image_name, tag, manifest.id, tagged_at).await;
@@ -560,7 +560,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         repositories.insert(docker_repo(repository_id, Some(2)));
         let image_name = artiferris_domain::docker_registry::DockerImageName::parse("my-app").unwrap();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
 
         let old_release = tagged_manifest(&manifests, repository_id, &image_name, b"release-1", now - Duration::days(180), "prod", now - Duration::days(1)).await;
         tagged_manifest(&manifests, repository_id, &image_name, b"release-2", now - Duration::days(10), "v2", now - Duration::days(10)).await;
@@ -584,7 +584,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         repositories.insert(docker_repo(repository_id, Some(5)));
         let image_name = artiferris_domain::docker_registry::DockerImageName::parse("my-app").unwrap();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         let stale = docker_manifest(repository_id, &image_name, b"replaced-latest", now - Duration::days(30));
         let fresh = docker_manifest(repository_id, &image_name, b"just-pushed", now - Duration::days(1));
         manifests.insert_manifest(&stale, &[]).await.unwrap();
@@ -605,7 +605,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         repositories.insert(docker_repo(repository_id, Some(5)));
         let image_name = artiferris_domain::docker_registry::DockerImageName::parse("my-app").unwrap();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         let long_ago = now - Duration::days(90);
         let tagged = tagged_manifest(&manifests, repository_id, &image_name, b"tagged", long_ago, "stable", long_ago).await;
         let member = docker_manifest(repository_id, &image_name, b"arm64-member", long_ago);
@@ -632,7 +632,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         repositories.insert(docker_repo(repository_id, None));
         let image_name = artiferris_domain::docker_registry::DockerImageName::parse("my-app").unwrap();
-        let pinned_by_digest = docker_manifest(repository_id, &image_name, b"pinned", Utc::now() - Duration::days(90));
+        let pinned_by_digest = docker_manifest(repository_id, &image_name, b"pinned", OffsetDateTime::now_utc() - Duration::days(90));
         manifests.insert_manifest(&pinned_by_digest, &[]).await.unwrap();
 
         let use_case = use_case_with(repositories, Arc::new(FakePackages::new()), Arc::new(FakeStorage::new()), manifests.clone(), Arc::new(FakeDockerBlobStore::new()));

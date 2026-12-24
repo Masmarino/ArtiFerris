@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use chrono::Utc;
+use time::OffsetDateTime;
 use artiferris_domain::audit::{AdminAuditEvent, AdminAuditRecord, AuditRecord, SecurityAuditRecord};
 use artiferris_domain::email::EmailPort;
 use artiferris_domain::error::DomainError;
@@ -173,7 +173,7 @@ impl EnrollTotpUseCase {
         let secret_base32 = generate_secret_base32();
         let totp = build_totp(&secret_base32, username)?;
         let otpauth_url = totp.to_url().map_err(|e| ApplicationError::Domain(DomainError::Infrastructure(e.to_string())))?;
-        if !self.totp.begin_enrollment(user_id, &secret_base32, Utc::now()).await? {
+        if !self.totp.begin_enrollment(user_id, &secret_base32, OffsetDateTime::now_utc()).await? {
             return Err(ApplicationError::MfaAlreadyEnabled);
         }
         Ok(TotpEnrollment { secret_base32, otpauth_url })
@@ -215,7 +215,7 @@ impl ConfirmTotpUseCase {
         if credential.confirmed {
             return Err(ApplicationError::MfaAlreadyEnabled);
         }
-        if Utc::now() - credential.created_at > chrono::Duration::minutes(TOTP_ENROLLMENT_TTL_MINUTES) {
+        if OffsetDateTime::now_utc() - credential.created_at > time::Duration::minutes(TOTP_ENROLLMENT_TTL_MINUTES) {
             return Err(ApplicationError::MfaEnrollmentExpired);
         }
         let totp = build_totp(&credential.secret, username)?;
@@ -407,7 +407,7 @@ mod tests {
         async fn update_passkey_data(&self, _id: Uuid, _passkey_data: Vec<u8>) -> Result<(), DomainError> {
             Ok(())
         }
-        async fn mark_used(&self, _id: Uuid, _at: chrono::DateTime<Utc>) -> Result<(), DomainError> {
+        async fn mark_used(&self, _id: Uuid, _at: time::OffsetDateTime) -> Result<(), DomainError> {
             Ok(())
         }
         async fn delete(&self, _id: Uuid, _user_id: Uuid, _audit: Option<&artiferris_domain::audit::SecurityAuditRecord>) -> Result<(), DomainError> {
@@ -469,7 +469,7 @@ mod tests {
         async fn get(&self, user_id: Uuid) -> Result<Option<TotpCredential>, DomainError> {
             Ok(self.credentials.lock().unwrap().get(&user_id).cloned())
         }
-        async fn begin_enrollment(&self, user_id: Uuid, secret: &str, created_at: chrono::DateTime<Utc>) -> Result<bool, DomainError> {
+        async fn begin_enrollment(&self, user_id: Uuid, secret: &str, created_at: time::OffsetDateTime) -> Result<bool, DomainError> {
             let mut credentials = self.credentials.lock().unwrap();
             if credentials.get(&user_id).is_some_and(|c| c.confirmed) {
                 return Ok(false);
@@ -477,7 +477,7 @@ mod tests {
             credentials.insert(user_id, TotpCredential { user_id, secret: secret.to_string(), confirmed: false, last_used_step: None, created_at });
             Ok(true)
         }
-        async fn confirm(&self, user_id: Uuid, enrollment_created_at: chrono::DateTime<Utc>, step: i64) -> Result<bool, DomainError> {
+        async fn confirm(&self, user_id: Uuid, enrollment_created_at: time::OffsetDateTime, step: i64) -> Result<bool, DomainError> {
             let mut credentials = self.credentials.lock().unwrap();
             match credentials.get_mut(&user_id) {
                 Some(c) if !c.confirmed && c.created_at == enrollment_created_at => {
@@ -655,7 +655,7 @@ mod tests {
     }
 
     fn sample_user() -> User {
-        User { id: Uuid::new_v4(), username: Username::parse("florian").unwrap(), password_hash: "hashed:s3cret!".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }
+        User { id: Uuid::new_v4(), username: Username::parse("florian").unwrap(), password_hash: "hashed:s3cret!".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }
     }
 
     fn code_for(secret_base32: &str, username: &str) -> String {
@@ -751,11 +751,11 @@ mod tests {
             async fn get(&self, user_id: Uuid) -> Result<Option<TotpCredential>, DomainError> {
                 self.0.get(user_id).await
             }
-            async fn begin_enrollment(&self, user_id: Uuid, secret: &str, created_at: chrono::DateTime<Utc>) -> Result<bool, DomainError> {
+            async fn begin_enrollment(&self, user_id: Uuid, secret: &str, created_at: time::OffsetDateTime) -> Result<bool, DomainError> {
                 self.0.begin_enrollment(user_id, secret, created_at).await
             }
-            async fn confirm(&self, user_id: Uuid, enrollment_created_at: chrono::DateTime<Utc>, step: i64) -> Result<bool, DomainError> {
-                self.0.begin_enrollment(user_id, &generate_secret_base32(), Utc::now()).await?;
+            async fn confirm(&self, user_id: Uuid, enrollment_created_at: time::OffsetDateTime, step: i64) -> Result<bool, DomainError> {
+                self.0.begin_enrollment(user_id, &generate_secret_base32(), OffsetDateTime::now_utc()).await?;
                 self.0.confirm(user_id, enrollment_created_at, step).await
             }
             async fn set_last_used_step(&self, user_id: Uuid, step: i64) -> Result<bool, DomainError> {
@@ -856,7 +856,7 @@ mod tests {
         let totp_port = Arc::new(FakeTotp::new());
         let user = sample_user();
         let secret = generate_secret_base32();
-        totp_port.begin_enrollment(user.id, &secret, Utc::now() - chrono::Duration::minutes(TOTP_ENROLLMENT_TTL_MINUTES + 1)).await.unwrap();
+        totp_port.begin_enrollment(user.id, &secret, OffsetDateTime::now_utc() - time::Duration::minutes(TOTP_ENROLLMENT_TTL_MINUTES + 1)).await.unwrap();
         let code = code_for(&secret, "florian");
 
         let err = ConfirmTotpUseCase::new(totp_port.clone(), Arc::new(FakeBackupCodes::new()), Arc::new(FakeUsers::new()), Arc::new(FakeVerification::nobody()), Arc::new(FakeEmail::new()))
@@ -873,7 +873,7 @@ mod tests {
         let totp_port = Arc::new(FakeTotp::new());
         let user = sample_user();
         let secret = generate_secret_base32();
-        totp_port.begin_enrollment(user.id, &secret, Utc::now() - chrono::Duration::minutes(TOTP_ENROLLMENT_TTL_MINUTES - 1)).await.unwrap();
+        totp_port.begin_enrollment(user.id, &secret, OffsetDateTime::now_utc() - time::Duration::minutes(TOTP_ENROLLMENT_TTL_MINUTES - 1)).await.unwrap();
         let code = code_for(&secret, "florian");
 
         ConfirmTotpUseCase::new(totp_port.clone(), Arc::new(FakeBackupCodes::new()), Arc::new(FakeUsers::new()), Arc::new(FakeVerification::nobody()), Arc::new(FakeEmail::new()))
@@ -955,10 +955,10 @@ mod tests {
             async fn get(&self, user_id: Uuid) -> Result<Option<TotpCredential>, DomainError> {
                 self.0.get(user_id).await
             }
-            async fn begin_enrollment(&self, user_id: Uuid, secret: &str, created_at: chrono::DateTime<Utc>) -> Result<bool, DomainError> {
+            async fn begin_enrollment(&self, user_id: Uuid, secret: &str, created_at: time::OffsetDateTime) -> Result<bool, DomainError> {
                 self.0.begin_enrollment(user_id, secret, created_at).await
             }
-            async fn confirm(&self, user_id: Uuid, enrollment_created_at: chrono::DateTime<Utc>, step: i64) -> Result<bool, DomainError> {
+            async fn confirm(&self, user_id: Uuid, enrollment_created_at: time::OffsetDateTime, step: i64) -> Result<bool, DomainError> {
                 self.0.confirm(user_id, enrollment_created_at, step).await
             }
             async fn set_last_used_step(&self, _user_id: Uuid, _step: i64) -> Result<bool, DomainError> {
@@ -972,7 +972,7 @@ mod tests {
         let inner = Arc::new(FakeTotp::new());
         let user_id = Uuid::new_v4();
         let secret_base32 = generate_secret_base32();
-        let created_at = Utc::now();
+        let created_at = OffsetDateTime::now_utc();
         inner.begin_enrollment(user_id, &secret_base32, created_at).await.unwrap();
         inner.confirm(user_id, created_at, 0).await.unwrap();
         let code = code_for(&secret_base32, "florian");

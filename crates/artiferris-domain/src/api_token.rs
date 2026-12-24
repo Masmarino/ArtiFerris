@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::audit::SecurityAuditRecord;
@@ -11,16 +11,16 @@ pub struct ApiToken {
     pub user_id: Uuid,
     pub token_hash: String,
     pub label: String,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: Option<DateTime<Utc>>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: OffsetDateTime,
+    pub last_used_at: Option<OffsetDateTime>,
+    pub revoked_at: Option<OffsetDateTime>,
     /// `None` means no expiry: only rows that predate expiry. New tokens always get one.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<OffsetDateTime>,
 }
 
 impl ApiToken {
     pub fn is_active(&self) -> bool {
-        self.revoked_at.is_none() && self.expires_at.is_none_or(|exp| exp > Utc::now())
+        self.revoked_at.is_none() && self.expires_at.is_none_or(|exp| exp > OffsetDateTime::now_utc())
     }
 }
 
@@ -41,7 +41,7 @@ pub trait ApiTokenRepositoryPort: Send + Sync {
     async fn list_with_owners(&self, organization_id: Option<Uuid>, limit: i64, offset: i64) -> Result<Vec<ApiTokenWithOwner>, DomainError>;
     async fn find_with_owner(&self, id: Uuid) -> Result<Option<ApiTokenWithOwner>, DomainError>;
     async fn find_by_hash(&self, token_hash: &str) -> Result<Option<ApiToken>, DomainError>;
-    async fn touch_last_used_at(&self, id: Uuid, used_at: DateTime<Utc>) -> Result<(), DomainError>;
+    async fn touch_last_used_at(&self, id: Uuid, used_at: OffsetDateTime) -> Result<(), DomainError>;
     /// `true` if a token owned by `user_id` was revoked, `false` if no row matched: callers must not treat that as
     /// success.
     async fn revoke(&self, id: Uuid, user_id: Uuid) -> Result<bool, DomainError>;
@@ -60,7 +60,7 @@ mod tests {
             user_id: Uuid::new_v4(),
             token_hash: "hash".to_string(),
             label: "my laptop".to_string(),
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
             last_used_at: None,
             revoked_at: None,
             expires_at: None,
@@ -75,9 +75,9 @@ mod tests {
             user_id: Uuid::new_v4(),
             token_hash: "hash".to_string(),
             label: "my laptop".to_string(),
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
             last_used_at: None,
-            revoked_at: Some(Utc::now()),
+            revoked_at: Some(OffsetDateTime::now_utc()),
             expires_at: None,
         };
         assert!(!token.is_active());
@@ -90,10 +90,10 @@ mod tests {
             user_id: Uuid::new_v4(),
             token_hash: "hash".to_string(),
             label: "my laptop".to_string(),
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
             last_used_at: None,
             revoked_at: None,
-            expires_at: Some(Utc::now() + chrono::Duration::days(1)),
+            expires_at: Some(OffsetDateTime::now_utc() + time::Duration::days(1)),
         };
         assert!(token.is_active());
     }
@@ -105,10 +105,10 @@ mod tests {
             user_id: Uuid::new_v4(),
             token_hash: "hash".to_string(),
             label: "my laptop".to_string(),
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
             last_used_at: None,
             revoked_at: None,
-            expires_at: Some(Utc::now() - chrono::Duration::days(1)),
+            expires_at: Some(OffsetDateTime::now_utc() - time::Duration::days(1)),
         };
         assert!(!token.is_active());
     }

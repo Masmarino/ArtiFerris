@@ -119,7 +119,7 @@ impl DockerUploadSessionPort for PostgresDockerUploadSessionRepository {
         .infra_err()?;
         let Some(row) = row else { return Ok(None) };
 
-        if row.expires_at < chrono::Utc::now() {
+        if row.expires_at < time::OffsetDateTime::now_utc() {
             let _ = fs::remove_file(&row.staging_path).await;
             sqlx::query!("DELETE FROM docker_blob_uploads WHERE id = $1", id).execute(&self.pool).await.ok();
             self.forget_lock(id);
@@ -345,13 +345,13 @@ mod tests {
         seed_repository(&pool, repository_id).await;
         let sessions = PostgresDockerUploadSessionRepository::new(pool.clone(), dir.path());
         let session = sessions.create(repository_id).await.unwrap();
-        assert!(session.expires_at < chrono::Utc::now() + chrono::Duration::minutes(61), "{}", session.expires_at);
+        assert!(session.expires_at < time::OffsetDateTime::now_utc() + time::Duration::minutes(61), "{}", session.expires_at);
 
         sqlx::query!("UPDATE docker_blob_uploads SET expires_at = now() + interval '1 minute' WHERE id = $1", session.id).execute(&pool).await.unwrap();
         sessions.append_chunk(session.id, b"hello", None).await.unwrap();
 
         let refreshed = sessions.find(session.id).await.unwrap().unwrap();
-        assert!(refreshed.expires_at > chrono::Utc::now() + chrono::Duration::minutes(50), "{}", refreshed.expires_at);
+        assert!(refreshed.expires_at > time::OffsetDateTime::now_utc() + time::Duration::minutes(50), "{}", refreshed.expires_at);
     }
 
     #[sqlx::test]

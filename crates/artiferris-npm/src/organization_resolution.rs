@@ -137,7 +137,7 @@ mod tests {
                 display_name: slug.to_string(),
                 is_public: false,
                 is_personal: false,
-                created_at: chrono::Utc::now(),
+                created_at: time::OffsetDateTime::now_utc(),
             })
             .await
             .unwrap();

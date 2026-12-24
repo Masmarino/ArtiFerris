@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::audit::{AdminAuditEvent, AuditPage, AuditQueryFilter, EventPublisherPort, NpmPackageEvent, SecurityEvent};
 use artiferris_domain::error::{DomainError, EventStoreError};
 use artiferris_domain::npm_audit::{NpmAdvisory, NpmAuditPort};
@@ -60,7 +60,7 @@ impl NpmPackageRepositoryPort for FakePackages {
         let existing = packages.entry((package.package_repository_id, package.name.as_str().to_string())).or_insert_with(|| package.clone());
         Ok(existing.id)
     }
-    async fn touch_metadata_fetched_at(&self, npm_package_id: Uuid, fetched_at: DateTime<Utc>) -> Result<(), DomainError> {
+    async fn touch_metadata_fetched_at(&self, npm_package_id: Uuid, fetched_at: OffsetDateTime) -> Result<(), DomainError> {
         let mut packages = self.packages.lock().unwrap();
         if let Some(p) = packages.values_mut().find(|p| p.id == npm_package_id) {
             p.metadata_fetched_at = Some(fetched_at);

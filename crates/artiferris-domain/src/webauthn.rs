@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::audit::SecurityAuditRecord;
@@ -12,9 +12,9 @@ pub struct WebauthnCredential {
     pub user_id: Uuid,
     pub name: String,
     pub passkey_data: Vec<u8>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
     /// When it last signed its owner in. `None` until its first use.
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub last_used_at: Option<OffsetDateTime>,
 }
 
 #[async_trait]
@@ -35,7 +35,7 @@ pub trait WebauthnCredentialPort: Send + Sync {
     async fn insert(&self, credential: &WebauthnCredential, audit: Option<&SecurityAuditRecord>) -> Result<(), DomainError>;
     async fn update_passkey_data(&self, id: Uuid, passkey_data: Vec<u8>) -> Result<(), DomainError>;
     /// Records a successful sign-in with this passkey.
-    async fn mark_used(&self, id: Uuid, at: DateTime<Utc>) -> Result<(), DomainError>;
+    async fn mark_used(&self, id: Uuid, at: OffsetDateTime) -> Result<(), DomainError>;
     /// Scoped to `user_id` so one user can't delete another's credential. `audit` goes in the same transaction.
     async fn delete(&self, id: Uuid, user_id: Uuid, audit: Option<&SecurityAuditRecord>) -> Result<(), DomainError>;
     async fn count_for_user(&self, user_id: Uuid) -> Result<i64, DomainError>;

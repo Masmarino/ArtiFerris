@@ -94,7 +94,7 @@ impl FilesystemDockerBlobStore {
 
     /// The sweep's `delete_row_if_unreferenced_now`: deletes the row only if it is still old, unreferenced and unlinked
     /// under the digest lock. Returns the storage key when it deleted.
-    async fn delete_row_if_unreferenced(&self, digest: &Digest, older_than: chrono::DateTime<chrono::Utc>) -> Result<Option<String>, DomainError> {
+    async fn delete_row_if_unreferenced(&self, digest: &Digest, older_than: time::OffsetDateTime) -> Result<Option<String>, DomainError> {
         let mut tx = self.pool.begin().await.infra_err()?;
         sqlx::query!("SELECT pg_advisory_xact_lock(hashtext($1))", digest.as_str()).execute(&mut *tx).await.infra_err()?;
 
@@ -438,7 +438,7 @@ impl DockerBlobStorePort for FilesystemDockerBlobStore {
         Ok(used)
     }
 
-    async fn sweep_unreferenced_blobs(&self, older_than: chrono::DateTime<chrono::Utc>) -> Result<BlobSweepReport, DomainError> {
+    async fn sweep_unreferenced_blobs(&self, older_than: time::OffsetDateTime) -> Result<BlobSweepReport, DomainError> {
         let temp_files_removed = remove_stale_temp_files(&self.root, STALE_TEMP_FILE_AGE).await;
 
         let counts_corrected = sqlx::query!(
@@ -605,7 +605,7 @@ mod tests {
         let two_hours_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 60 * 60);
         std::fs::File::options().write(true).open(&old).unwrap().set_modified(two_hours_ago).unwrap();
 
-        let report = store.sweep_unreferenced_blobs(chrono::Utc::now() - chrono::Duration::hours(48)).await.unwrap();
+        let report = store.sweep_unreferenced_blobs(time::OffsetDateTime::now_utc() - time::Duration::hours(48)).await.unwrap();
 
         assert_eq!(report.temp_files_removed, 1);
         assert!(!old.exists());
@@ -1401,7 +1401,7 @@ mod tests {
         age(&pool, sibling_id, &shared, 1).await;
         sqlx::query!("UPDATE docker_blobs SET created_at = now() - interval '100 hours' WHERE digest = $1", orphan.as_str()).execute(&pool).await.unwrap();
 
-        let report = store.sweep_unreferenced_blobs(chrono::Utc::now() - chrono::Duration::hours(48)).await.unwrap();
+        let report = store.sweep_unreferenced_blobs(time::OffsetDateTime::now_utc() - time::Duration::hours(48)).await.unwrap();
 
         assert_eq!(report.links_removed, 2, "the abandoned link and the shared one, in the repository that never referenced them");
         assert_eq!(report.blobs_removed, 2, "the abandoned blob and the linkless orphan");
@@ -1429,7 +1429,7 @@ mod tests {
 
         let row = sqlx::query!("SELECT reference_count, created_at FROM docker_blobs WHERE digest = $1", digest.as_str()).fetch_one(&pool).await.unwrap();
         assert_eq!(row.reference_count, 1);
-        assert!(row.created_at > chrono::Utc::now() - chrono::Duration::minutes(5));
+        assert!(row.created_at > time::OffsetDateTime::now_utc() - time::Duration::minutes(5));
     }
 
     #[sqlx::test]
@@ -1448,7 +1448,7 @@ mod tests {
         sqlx::query!("UPDATE docker_blobs SET reference_count = 0, created_at = now() - interval '100 hours' WHERE digest = $1", undercounted.as_str()).execute(&pool).await.unwrap();
         sqlx::query!("UPDATE docker_blobs SET reference_count = 7 WHERE digest = $1", recent.as_str()).execute(&pool).await.unwrap();
 
-        let report = store.sweep_unreferenced_blobs(chrono::Utc::now() - chrono::Duration::hours(48)).await.unwrap();
+        let report = store.sweep_unreferenced_blobs(time::OffsetDateTime::now_utc() - time::Duration::hours(48)).await.unwrap();
 
         assert_eq!(report.counts_corrected, 2);
         assert_eq!(report.blobs_removed, 1, "the leaked blob has no manifest behind its count, so it goes");
@@ -1480,7 +1480,7 @@ mod tests {
         store.link_to_repository(proxy_id, &cached).await.unwrap();
         age(&pool, proxy_id, &cached, 1000).await;
 
-        let report = store.sweep_unreferenced_blobs(chrono::Utc::now() - chrono::Duration::hours(48)).await.unwrap();
+        let report = store.sweep_unreferenced_blobs(time::OffsetDateTime::now_utc() - time::Duration::hours(48)).await.unwrap();
 
         assert_eq!(report, BlobSweepReport::default());
         assert!(store.is_uploaded_to_repository(proxy_id, &cached).await.unwrap());

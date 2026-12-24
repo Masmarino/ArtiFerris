@@ -22,7 +22,7 @@ struct OrganizationRow {
     display_name: String,
     is_public: bool,
     is_personal: bool,
-    created_at: chrono::DateTime<chrono::Utc>,
+    created_at: time::OffsetDateTime,
 }
 
 impl OrganizationRow {
@@ -92,7 +92,7 @@ impl OrganizationRepositoryPort for PostgresOrganizationRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
+    use time::OffsetDateTime;
 
     #[sqlx::test]
     async fn the_seeded_public_organization_is_found(pool: PgPool) {
@@ -111,7 +111,7 @@ mod tests {
             display_name: "Acme Corp".to_string(),
             is_public: false,
             is_personal: false,
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
         };
         repo.create(&org).await.unwrap();
 
@@ -135,7 +135,7 @@ mod tests {
             display_name: "Acme Corp".to_string(),
             is_public: false,
             is_personal: false,
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
         };
         repo.create(&org).await.unwrap();
 
@@ -154,7 +154,7 @@ mod tests {
             display_name: "alice".to_string(),
             is_public: false,
             is_personal: true,
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
         };
         repo.create(&org).await.unwrap();
 

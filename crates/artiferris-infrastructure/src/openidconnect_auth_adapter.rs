@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use artiferris_domain::error::DomainError;
 use artiferris_domain::sso::{ExternalIdentity, OidcAuthPort, OidcConfig};
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
@@ -85,7 +85,7 @@ impl OpenidConnectAuthAdapter {
     fn encode_state(&self, organization_id: Uuid, nonce: &Nonce, binding_secret: &str) -> Result<String, DomainError> {
         let claims = StateClaims {
             typ: OIDC_STATE_TOKEN_TYPE.to_string(),
-            exp: (Utc::now() + Duration::minutes(STATE_TOKEN_TTL_MINUTES)).timestamp(),
+            exp: (OffsetDateTime::now_utc() + Duration::minutes(STATE_TOKEN_TTL_MINUTES)).unix_timestamp(),
             organization_id,
             nonce: nonce.secret().clone(),
             binding_hash: Self::binding_hash(binding_secret),
@@ -282,7 +282,7 @@ mod tests {
         let organization_id = Uuid::new_v4();
         let claims = StateClaims {
             typ: OIDC_STATE_TOKEN_TYPE.to_string(),
-            exp: (Utc::now() - Duration::minutes(30)).timestamp(),
+            exp: (OffsetDateTime::now_utc() - Duration::minutes(30)).unix_timestamp(),
             organization_id,
             nonce: "test-nonce".to_string(),
             binding_hash: OpenidConnectAuthAdapter::binding_hash(TEST_BINDING),
@@ -311,8 +311,9 @@ mod tests {
         CoreIdTokenClaims::new(
             IssuerUrl::new("https://accounts.example.com".to_string()).unwrap(),
             vec![Audience::new("artiferris".to_string())],
-            Utc::now() + Duration::minutes(5),
-            Utc::now(),
+            // openidconnect's own date type, chrono's, which this crate does not depend on.
+            (std::time::SystemTime::now() + std::time::Duration::from_secs(300)).into(),
+            std::time::SystemTime::now().into(),
             standard,
             EmptyAdditionalClaims {},
         )

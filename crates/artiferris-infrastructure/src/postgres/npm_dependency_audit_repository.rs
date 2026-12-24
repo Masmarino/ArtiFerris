@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::error::DomainError;
 use crate::error_ext::InfraErr;
 use artiferris_domain::npm_audit::{DependencyAuditFinding, DependencyAuditRepositoryPort, DependencyAuditResult};
@@ -19,7 +19,7 @@ impl PostgresDependencyAuditRepository {
 struct AuditRow {
     id: Uuid,
     npm_package_version_id: Uuid,
-    scanned_at: DateTime<Utc>,
+    scanned_at: OffsetDateTime,
     packages_scanned: i32,
     truncated: bool,
     findings: serde_json::Value,
@@ -95,7 +95,7 @@ impl DependencyAuditRepositoryPort for PostgresDependencyAuditRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
+    use time::OffsetDateTime;
     use artiferris_domain::npm_audit::NpmAdvisory;
 
     async fn seed_version(pool: &PgPool) -> Uuid {
@@ -136,7 +136,7 @@ mod tests {
         DependencyAuditResult {
             id: Uuid::new_v4(),
             npm_package_version_id,
-            scanned_at: Utc::now(),
+            scanned_at: OffsetDateTime::now_utc(),
             packages_scanned: 12,
             truncated: false,
             findings: vec![DependencyAuditFinding {

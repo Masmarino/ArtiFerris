@@ -24,7 +24,7 @@ impl FakeOrganizations {
     }
 
     pub fn organization(slug: &str, is_public: bool, is_personal: bool) -> Organization {
-        Organization { id: Uuid::new_v4(), slug: OrganizationSlug::parse(slug).unwrap(), display_name: slug.to_string(), is_public, is_personal, created_at: chrono::Utc::now() }
+        Organization { id: Uuid::new_v4(), slug: OrganizationSlug::parse(slug).unwrap(), display_name: slug.to_string(), is_public, is_personal, created_at: time::OffsetDateTime::now_utc() }
     }
 }
 
@@ -217,7 +217,7 @@ impl artiferris_domain::docker_registry::DockerBlobStorePort for FakeDockerBlobs
     async fn used_bytes_for_repositories(&self, repository_ids: &[Uuid]) -> Result<std::collections::HashMap<Uuid, u64>, DomainError> {
         Ok(repository_ids.iter().filter_map(|id| self.used_bytes_by_repository.get(id).map(|bytes| (*id, *bytes))).collect())
     }
-    async fn sweep_unreferenced_blobs(&self, _older_than: chrono::DateTime<chrono::Utc>) -> Result<artiferris_domain::docker_registry::BlobSweepReport, DomainError> {
+    async fn sweep_unreferenced_blobs(&self, _older_than: time::OffsetDateTime) -> Result<artiferris_domain::docker_registry::BlobSweepReport, DomainError> {
         unreachable!("not exercised by GetUsageMetricsUseCase's tests")
     }
 }

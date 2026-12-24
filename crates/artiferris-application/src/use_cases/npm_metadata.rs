@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use chrono::{Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use artiferris_domain::npm_package::{NpmDistTag, NpmPackageName, NpmPackageRepositoryPort, NpmPackageVersion};
 use artiferris_domain::npm_remote::RemoteNpmRegistryPort;
 use artiferris_domain::package_repository::{PackageRepositoryQueryPort, PackageRepositorySummary};
@@ -77,7 +77,7 @@ impl GetNpmPackageMetadataUseCase {
         let existing = self.packages.find_package(repository_id, name).await?;
         let stale = match &existing {
             None => true,
-            Some(p) => p.metadata_fetched_at.is_none_or(|fetched_at| Utc::now() - fetched_at > PROXY_METADATA_TTL),
+            Some(p) => p.metadata_fetched_at.is_none_or(|fetched_at| OffsetDateTime::now_utc() - fetched_at > PROXY_METADATA_TTL),
         };
 
         if stale {
@@ -94,8 +94,8 @@ impl GetNpmPackageMetadataUseCase {
                                 id: Uuid::new_v4(),
                                 package_repository_id: repository_id,
                                 name: name.clone(),
-                                created_at: Utc::now(),
-                                updated_at: Utc::now(),
+                                created_at: OffsetDateTime::now_utc(),
+                                updated_at: OffsetDateTime::now_utc(),
                                 metadata_fetched_at: None,
                                 cached_metadata: None,
                             };
@@ -103,7 +103,7 @@ impl GetNpmPackageMetadataUseCase {
                         }
                     };
                     self.packages.set_cached_metadata(package_id, document).await?;
-                    self.packages.touch_metadata_fetched_at(package_id, Utc::now()).await?;
+                    self.packages.touch_metadata_fetched_at(package_id, OffsetDateTime::now_utc()).await?;
                 }
                 // Not found upstream: keep any stale cache rather than invent an entry.
                 Ok(None) => {}
@@ -147,7 +147,7 @@ fn build_metadata_document(name: &NpmPackageName, versions: Vec<NpmPackageVersio
 mod tests {
     use super::*;
     use crate::use_cases::npm_test_support::{FakePackages, FakeRemoteRegistry, FakeRepositories};
-    use chrono::Utc;
+    use time::OffsetDateTime;
     use artiferris_domain::npm_package::NpmPackageName;
     use artiferris_domain::package_repository::{PackageRepositorySummary, RepositoryFormat, RepositoryType};
 
@@ -160,8 +160,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: name.clone(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -179,7 +179,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: Utc::now(),
+                published_at: OffsetDateTime::now_utc(),
                 origin: artiferris_domain::npm_package::NpmPackageOrigin::Local,
             })
             .await
@@ -203,8 +203,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: name.clone(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -222,7 +222,7 @@ mod tests {
                 deprecated: true,
                 deprecated_message: Some("use left-pad2 instead".to_string()),
                 published_by: None,
-                published_at: Utc::now(),
+                published_at: OffsetDateTime::now_utc(),
                 origin: artiferris_domain::npm_package::NpmPackageOrigin::Local,
             })
             .await
@@ -373,8 +373,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: forbidden_member_id,
             name: name.clone(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -392,7 +392,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: Utc::now(),
+                published_at: OffsetDateTime::now_utc(),
                 origin: artiferris_domain::npm_package::NpmPackageOrigin::Local,
             })
             .await
@@ -416,8 +416,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: name.clone(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -435,7 +435,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: Utc::now(),
+                published_at: OffsetDateTime::now_utc(),
                 origin: artiferris_domain::npm_package::NpmPackageOrigin::Local,
             })
             .await

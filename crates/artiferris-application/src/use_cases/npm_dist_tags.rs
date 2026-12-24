@@ -81,15 +81,15 @@ mod tests {
     use super::*;
     use crate::use_cases::npm_test_support::{FakeEvents, FakePackages};
     use artiferris_domain::npm_package::{NpmPackage, NpmPackageOrigin, NpmPackageVersion};
-    use chrono::Utc;
+    use time::OffsetDateTime;
 
     async fn seed_package_with_version(packages: &FakePackages, repository_id: Uuid, name: &NpmPackageName, version: &NpmVersion) -> Uuid {
-        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         packages.create_package(&package).await.unwrap();
         packages.insert_version(&NpmPackageVersion {
             id: Uuid::new_v4(), npm_package_id: package.id, version: version.clone(), manifest: serde_json::json!({}),
             shasum: "s".into(), integrity: "i".into(), tarball_storage_key: "k".into(), tarball_size_bytes: 1,
-            deprecated: false, deprecated_message: None, published_by: None, published_at: Utc::now(), origin: NpmPackageOrigin::Local,
+            deprecated: false, deprecated_message: None, published_by: None, published_at: OffsetDateTime::now_utc(), origin: NpmPackageOrigin::Local,
         }).await.unwrap();
         package.id
     }
@@ -127,7 +127,7 @@ mod tests {
         packages.insert_version(&NpmPackageVersion {
             id: Uuid::new_v4(), npm_package_id: package_id, version: beta.clone(), manifest: serde_json::json!({}),
             shasum: "s".into(), integrity: "i".into(), tarball_storage_key: "k".into(), tarball_size_bytes: 1,
-            deprecated: false, deprecated_message: None, published_by: None, published_at: Utc::now(), origin: NpmPackageOrigin::Local,
+            deprecated: false, deprecated_message: None, published_by: None, published_at: OffsetDateTime::now_utc(), origin: NpmPackageOrigin::Local,
         }).await.unwrap();
         packages.set_dist_tag(package_id, "latest", &latest).await.unwrap();
         packages.set_dist_tag(package_id, "beta", &beta).await.unwrap();

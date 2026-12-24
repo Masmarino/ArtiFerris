@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use artiferris_domain::error::DomainError;
 use artiferris_domain::user::UserRepositoryPort;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// Above this many live entries, an insert first drops everything already past its TTL. Without it
@@ -21,7 +21,7 @@ use uuid::Uuid;
 const PRUNE_THRESHOLD: usize = 10_000;
 
 /// A user's `tokens_valid_after` as last read, and when it was read.
-type CachedValidAfter = (DateTime<Utc>, Instant);
+type CachedValidAfter = (OffsetDateTime, Instant);
 
 #[derive(Clone)]
 pub struct TokensValidAfterCache {
@@ -59,7 +59,7 @@ impl TokensValidAfterCache {
         &self,
         users: &Arc<dyn UserRepositoryPort>,
         user_id: Uuid,
-        issued_at: DateTime<Utc>,
+        issued_at: OffsetDateTime,
     ) -> Result<bool, DomainError> {
         let cached = {
             let entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
@@ -79,10 +79,10 @@ impl TokensValidAfterCache {
         };
 
         // Second-granularity: the token's `iat` has no sub-second precision, unlike tokens_valid_after.
-        Ok(issued_at.timestamp() >= tokens_valid_after.timestamp())
+        Ok(issued_at.unix_timestamp() >= tokens_valid_after.unix_timestamp())
     }
 
-    fn store(&self, user_id: Uuid, tokens_valid_after: DateTime<Utc>) {
+    fn store(&self, user_id: Uuid, tokens_valid_after: OffsetDateTime) {
         let mut entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
         if entries.len() >= PRUNE_THRESHOLD {
             entries.retain(|_, (_, cached_at)| cached_at.elapsed() < self.ttl);
@@ -98,7 +98,7 @@ mod tests {
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn user_with_tokens_valid_after(id: Uuid, valid_after: DateTime<Utc>) -> User {
+    fn user_with_tokens_valid_after(id: Uuid, valid_after: OffsetDateTime) -> User {
         User {
             id,
             username: Username::parse("alice").unwrap(),
@@ -106,7 +106,7 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: Uuid::new_v4(),
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
             tokens_valid_after: valid_after,
             email: None,
         }
@@ -123,7 +123,7 @@ mod tests {
             Arc::new(Self { user: Mutex::new(user), lookups: AtomicUsize::new(0) })
         }
 
-        fn set_tokens_valid_after(&self, valid_after: DateTime<Utc>) {
+        fn set_tokens_valid_after(&self, valid_after: OffsetDateTime) {
             if let Some(user) = self.user.lock().unwrap().as_mut() {
                 user.tokens_valid_after = valid_after;
             }
@@ -184,7 +184,7 @@ mod tests {
         }
     }
 
-    fn seeded(valid_after: DateTime<Utc>) -> (Uuid, Arc<FakeUsers>, Arc<dyn UserRepositoryPort>) {
+    fn seeded(valid_after: OffsetDateTime) -> (Uuid, Arc<FakeUsers>, Arc<dyn UserRepositoryPort>) {
         let user_id = Uuid::new_v4();
         let fake = FakeUsers::holding(Some(user_with_tokens_valid_after(user_id, valid_after)));
         let port: Arc<dyn UserRepositoryPort> = fake.clone();
@@ -194,27 +194,27 @@ mod tests {
     #[tokio::test]
     async fn a_token_issued_after_tokens_valid_after_is_valid() {
         let cache = TokensValidAfterCache::new(Duration::from_secs(30));
-        let (user_id, _fake, users) = seeded(Utc::now() - chrono::Duration::hours(1));
+        let (user_id, _fake, users) = seeded(OffsetDateTime::now_utc() - time::Duration::hours(1));
 
-        assert!(cache.is_valid(&users, user_id, Utc::now()).await.unwrap());
+        assert!(cache.is_valid(&users, user_id, OffsetDateTime::now_utc()).await.unwrap());
     }
 
     #[tokio::test]
     async fn a_token_issued_before_tokens_valid_after_is_invalid() {
         let cache = TokensValidAfterCache::new(Duration::from_secs(30));
-        let valid_after = Utc::now();
+        let valid_after = OffsetDateTime::now_utc();
         let (user_id, _fake, users) = seeded(valid_after);
 
-        assert!(!cache.is_valid(&users, user_id, valid_after - chrono::Duration::seconds(1)).await.unwrap());
+        assert!(!cache.is_valid(&users, user_id, valid_after - time::Duration::seconds(1)).await.unwrap());
     }
 
     #[tokio::test]
     async fn a_repeat_check_within_the_ttl_does_not_hit_the_repository_again() {
         let cache = TokensValidAfterCache::new(Duration::from_secs(30));
-        let (user_id, fake, users) = seeded(Utc::now() - chrono::Duration::hours(1));
+        let (user_id, fake, users) = seeded(OffsetDateTime::now_utc() - time::Duration::hours(1));
 
         for _ in 0..5 {
-            assert!(cache.is_valid(&users, user_id, Utc::now()).await.unwrap());
+            assert!(cache.is_valid(&users, user_id, OffsetDateTime::now_utc()).await.unwrap());
         }
 
         assert_eq!(fake.lookups(), 1, "only the first check should have reached the repository");
@@ -224,12 +224,12 @@ mod tests {
     #[tokio::test]
     async fn a_bump_takes_effect_once_the_cached_entry_goes_stale() {
         let cache = TokensValidAfterCache::new(Duration::from_millis(50));
-        let issued_at = Utc::now();
-        let (user_id, fake, users) = seeded(issued_at - chrono::Duration::hours(1));
+        let issued_at = OffsetDateTime::now_utc();
+        let (user_id, fake, users) = seeded(issued_at - time::Duration::hours(1));
 
         assert!(cache.is_valid(&users, user_id, issued_at).await.unwrap());
 
-        fake.set_tokens_valid_after(issued_at + chrono::Duration::seconds(1));
+        fake.set_tokens_valid_after(issued_at + time::Duration::seconds(1));
         assert!(cache.is_valid(&users, user_id, issued_at).await.unwrap(), "within the TTL the stale value is the accepted tradeoff");
         assert_eq!(fake.lookups(), 1);
 
@@ -245,7 +245,7 @@ mod tests {
         let cache = TokensValidAfterCache::new(Duration::from_secs(30));
         let users: Arc<dyn UserRepositoryPort> = FakeUsers::holding(None);
 
-        assert!(cache.is_valid(&users, Uuid::new_v4(), Utc::now()).await.is_err());
+        assert!(cache.is_valid(&users, Uuid::new_v4(), OffsetDateTime::now_utc()).await.is_err());
     }
 
     #[tokio::test]
@@ -293,8 +293,8 @@ mod tests {
     #[tokio::test]
     async fn a_token_minted_in_the_same_second_as_the_bump_is_still_valid() {
         let cache = TokensValidAfterCache::new(Duration::from_secs(30));
-        let whole_second = DateTime::from_timestamp(Utc::now().timestamp(), 0).unwrap();
-        let (user_id, _fake, users) = seeded(whole_second + chrono::Duration::milliseconds(400));
+        let whole_second = OffsetDateTime::from_unix_timestamp(OffsetDateTime::now_utc().unix_timestamp()).unwrap();
+        let (user_id, _fake, users) = seeded(whole_second + time::Duration::milliseconds(400));
 
         assert!(cache.is_valid(&users, user_id, whole_second).await.unwrap());
     }

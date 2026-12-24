@@ -50,7 +50,7 @@ impl PutManifestUseCase {
             digest: digest.clone(),
             media_type,
             body: raw_body.to_vec(),
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         };
 
         // No blob ref-counting for an index: its members hold their own blob refs, released when they're deleted individually.

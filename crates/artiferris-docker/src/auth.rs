@@ -252,7 +252,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = test_state(pool, dir.path()).await; // route_test_support wires "test-secret"
         let session_issuer = JwtTokenIssuer::new("test-secret".to_string());
-        let token = artiferris_domain::user::TokenIssuerPort::issue(&session_issuer, Uuid::new_v4(), chrono::Duration::hours(12)).unwrap();
+        let token = artiferris_domain::user::TokenIssuerPort::issue(&session_issuer, Uuid::new_v4(), time::Duration::hours(12)).unwrap();
 
         let response = request(state, Some(&format!("Bearer {token}"))).await;
 
@@ -446,7 +446,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = test_state(pool.clone(), dir.path()).await;
         let unknown_holder = state.token_issuer.issue(Uuid::new_v4(), Uuid::new_v4(), false, None).unwrap();
-        let expired = JwtDockerTokenIssuer::with_ttl("test-secret".to_string(), chrono::Duration::seconds(-30)).issue(seed_bare_user(&pool, PUBLIC_ORGANIZATION_ID).await, Uuid::new_v4(), false, None).unwrap();
+        let expired = JwtDockerTokenIssuer::with_ttl("test-secret".to_string(), time::Duration::seconds(-30)).issue(seed_bare_user(&pool, PUBLIC_ORGANIZATION_ID).await, Uuid::new_v4(), false, None).unwrap();
 
         for header in ["Bearer not-a-real-jwt".to_string(), format!("Bearer {unknown_holder}"), format!("Bearer {expired}")] {
             let response = optional_request(state.clone(), Some(&header)).await;

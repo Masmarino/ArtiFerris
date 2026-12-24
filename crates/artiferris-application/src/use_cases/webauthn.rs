@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use artiferris_domain::audit::{SecurityAuditRecord, SecurityEvent};
 use artiferris_domain::email::EmailPort;
 use artiferris_domain::error::DomainError;
@@ -36,7 +36,7 @@ enum CeremonyState {
 struct CeremonyEntry {
     user_id: Uuid,
     state: CeremonyState,
-    expires_at: DateTime<Utc>,
+    expires_at: OffsetDateTime,
     seq: u64,
 }
 
@@ -63,7 +63,7 @@ impl Ceremonies {
     }
 
     /// Only looks at the oldest entries, so the cost follows what actually expired.
-    fn drop_expired(&mut self, now: DateTime<Utc>) {
+    fn drop_expired(&mut self, now: OffsetDateTime) {
         while let Some(oldest) = self.by_age.values().next().copied() {
             if self.entries[&oldest].expires_at > now {
                 break;
@@ -115,7 +115,7 @@ impl PasskeyCeremonyStore {
 
     fn insert(&self, user_id: Uuid, state: CeremonyState) -> Uuid {
         let mut ceremonies = self.lock();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         ceremonies.drop_expired(now);
         while ceremonies.per_user.get(&user_id).is_some_and(|seqs| seqs.len() >= self.max_per_user) {
             ceremonies.drop_oldest_of(user_id);
@@ -135,7 +135,7 @@ impl PasskeyCeremonyStore {
     /// Single use, like a nonce — removes the entry, not just reads it.
     fn take(&self, challenge_id: Uuid, expected_user_id: Uuid) -> Option<CeremonyEntry> {
         let mut ceremonies = self.lock();
-        ceremonies.drop_expired(Utc::now());
+        ceremonies.drop_expired(OffsetDateTime::now_utc());
         let entry = ceremonies.remove(challenge_id)?;
         if entry.user_id != expected_user_id {
             return None;
@@ -237,7 +237,7 @@ impl FinishPasskeyRegistrationUseCase {
 
         let passkey = webauthn.finish_passkey_registration(response, &registration).map_err(|_| ApplicationError::InvalidMfaCode)?;
 
-        let credential = WebauthnCredential { id: Uuid::new_v4(), user_id, name: name.to_string(), passkey_data: serialize_passkey(&passkey), created_at: Utc::now(), last_used_at: None };
+        let credential = WebauthnCredential { id: Uuid::new_v4(), user_id, name: name.to_string(), passkey_data: serialize_passkey(&passkey), created_at: OffsetDateTime::now_utc(), last_used_at: None };
         let audit = SecurityAuditRecord { event: SecurityEvent::PasskeyAdded { user_id, organization_id, passkey_id: credential.id }, actor_id: Some(user_id) };
         self.credentials.insert(&credential, Some(&audit)).await?;
 
@@ -311,7 +311,7 @@ impl FinishPasskeyAuthenticationUseCase {
             if auth_result.needs_update() && passkey.update_credential(&auth_result).unwrap_or(false) {
                 self.credentials.update_passkey_data(stored.id, serialize_passkey(&passkey)).await?;
             }
-            self.credentials.mark_used(stored.id, Utc::now()).await?;
+            self.credentials.mark_used(stored.id, OffsetDateTime::now_utc()).await?;
             break;
         }
         Ok(())
@@ -322,8 +322,8 @@ impl FinishPasskeyAuthenticationUseCase {
 pub struct PasskeySummary {
     pub id: Uuid,
     pub name: String,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub created_at: OffsetDateTime,
+    pub last_used_at: Option<OffsetDateTime>,
 }
 
 pub struct ListPasskeysUseCase {
@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn a_passkey_stored_by_webauthn_rs_0_5_still_loads() {
-        let credential = WebauthnCredential { id: Uuid::new_v4(), user_id: Uuid::new_v4(), name: "MacBook".to_string(), passkey_data: PASSKEY_STORED_BY_0_5.as_bytes().to_vec(), created_at: Utc::now(), last_used_at: None };
+        let credential = WebauthnCredential { id: Uuid::new_v4(), user_id: Uuid::new_v4(), name: "MacBook".to_string(), passkey_data: PASSKEY_STORED_BY_0_5.as_bytes().to_vec(), created_at: OffsetDateTime::now_utc(), last_used_at: None };
         let passkey = deserialize_passkey(&credential).unwrap();
         assert_eq!(serde_json::from_slice::<serde_json::Value>(&serialize_passkey(&passkey)).unwrap(), serde_json::from_str::<serde_json::Value>(PASSKEY_STORED_BY_0_5).unwrap(), "written back unchanged, so a rollback can still read it");
         assert_eq!(passkey.cred_algorithm(), &COSEAlgorithm::ES256);
@@ -457,7 +457,7 @@ mod tests {
             }
             Ok(())
         }
-        async fn mark_used(&self, id: Uuid, at: DateTime<Utc>) -> Result<(), DomainError> {
+        async fn mark_used(&self, id: Uuid, at: OffsetDateTime) -> Result<(), DomainError> {
             for creds in self.by_user.lock().unwrap().values_mut() {
                 if let Some(c) = creds.iter_mut().find(|c| c.id == id) {
                     c.last_used_at = Some(at);
@@ -591,7 +591,7 @@ mod tests {
     }
 
     fn sample_user() -> User {
-        User { id: Uuid::new_v4(), username: Username::parse("florian").unwrap(), password_hash: "hashed:s3cret!".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: Utc::now(), tokens_valid_after: Utc::now(), email: None }
+        User { id: Uuid::new_v4(), username: Username::parse("florian").unwrap(), password_hash: "hashed:s3cret!".to_string(), is_super_admin: false, is_organization_admin: false, organization_id: Uuid::new_v4(), created_at: OffsetDateTime::now_utc(), tokens_valid_after: OffsetDateTime::now_utc(), email: None }
     }
 
     fn test_webauthn() -> Arc<Option<Webauthn>> {
@@ -834,7 +834,7 @@ mod tests {
     }
 
     async fn credential_named(user_id: Uuid, name: &str) -> WebauthnCredential {
-        WebauthnCredential { id: Uuid::new_v4(), user_id, name: name.to_string(), passkey_data: b"opaque".to_vec(), created_at: Utc::now(), last_used_at: None }
+        WebauthnCredential { id: Uuid::new_v4(), user_id, name: name.to_string(), passkey_data: b"opaque".to_vec(), created_at: OffsetDateTime::now_utc(), last_used_at: None }
     }
 
     #[tokio::test]
@@ -935,7 +935,7 @@ mod tests {
     async fn list_passkeys_returns_the_users_registered_credentials() {
         let credentials = Arc::new(FakeCredentials::new());
         let user_id = Uuid::new_v4();
-        credentials.insert(&WebauthnCredential { id: Uuid::new_v4(), user_id, name: "MacBook".to_string(), passkey_data: b"opaque".to_vec(), created_at: Utc::now(), last_used_at: None }, None).await.unwrap();
+        credentials.insert(&WebauthnCredential { id: Uuid::new_v4(), user_id, name: "MacBook".to_string(), passkey_data: b"opaque".to_vec(), created_at: OffsetDateTime::now_utc(), last_used_at: None }, None).await.unwrap();
 
         let summaries = ListPasskeysUseCase::new(credentials).execute(user_id).await.unwrap();
 
@@ -949,7 +949,7 @@ mod tests {
         let user = sample_user();
         let users = Arc::new(FakeUsers::with_user(user.clone()));
         let credential_id = Uuid::new_v4();
-        credentials.insert(&WebauthnCredential { id: credential_id, user_id: user.id, name: "MacBook".to_string(), passkey_data: b"opaque".to_vec(), created_at: Utc::now(), last_used_at: None }, None).await.unwrap();
+        credentials.insert(&WebauthnCredential { id: credential_id, user_id: user.id, name: "MacBook".to_string(), passkey_data: b"opaque".to_vec(), created_at: OffsetDateTime::now_utc(), last_used_at: None }, None).await.unwrap();
 
         let use_case = DeletePasskeyUseCase::new(users, Arc::new(FakeHasher), credentials.clone(), Arc::new(FakeTotp(false)), Arc::new(FakeBackupCodes::default()));
         let err = use_case.execute(user.id, credential_id, "wrong-password", None).await.unwrap_err();
@@ -966,12 +966,12 @@ mod tests {
     #[async_trait]
     impl TotpCredentialPort for FakeTotp {
         async fn get(&self, user_id: Uuid) -> Result<Option<artiferris_domain::mfa::TotpCredential>, DomainError> {
-            Ok(self.0.then(|| artiferris_domain::mfa::TotpCredential { user_id, secret: "S".to_string(), confirmed: true, last_used_step: None, created_at: Utc::now() }))
+            Ok(self.0.then(|| artiferris_domain::mfa::TotpCredential { user_id, secret: "S".to_string(), confirmed: true, last_used_step: None, created_at: OffsetDateTime::now_utc() }))
         }
-        async fn begin_enrollment(&self, _user_id: Uuid, _secret: &str, _created_at: DateTime<Utc>) -> Result<bool, DomainError> {
+        async fn begin_enrollment(&self, _user_id: Uuid, _secret: &str, _created_at: OffsetDateTime) -> Result<bool, DomainError> {
             Ok(false)
         }
-        async fn confirm(&self, _user_id: Uuid, _enrollment_created_at: DateTime<Utc>, _step: i64) -> Result<bool, DomainError> {
+        async fn confirm(&self, _user_id: Uuid, _enrollment_created_at: OffsetDateTime, _step: i64) -> Result<bool, DomainError> {
             Ok(false)
         }
         async fn set_last_used_step(&self, _user_id: Uuid, _step: i64) -> Result<bool, DomainError> {

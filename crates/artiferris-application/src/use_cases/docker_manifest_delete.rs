@@ -36,7 +36,7 @@ impl DeleteManifestUseCase {
         repository_id: Uuid,
         image_name: &DockerImageName,
         digest: &Digest,
-        untagged_before: chrono::DateTime<chrono::Utc>,
+        untagged_before: time::OffsetDateTime,
         actor_id: Uuid,
     ) -> Result<bool, ApplicationError> {
         let Some(manifest) = self.manifests.find_manifest_by_digest(repository_id, image_name, digest).await? else {
@@ -121,7 +121,7 @@ mod tests {
         let manifest = DockerManifest {
             id: Uuid::new_v4(), package_repository_id: repository_id, image_name: name.clone(),
             digest: Digest::of(b"manifest-bytes"), media_type: DockerMediaType::DockerV2Manifest,
-            body: b"{}".to_vec(), created_at: chrono::Utc::now(),
+            body: b"{}".to_vec(), created_at: time::OffsetDateTime::now_utc(),
         };
         manifests.insert_manifest(&manifest, &[blob_digest.clone()]).await.unwrap();
         (blob_digest, manifest)
@@ -155,7 +155,7 @@ mod tests {
         let manifest_b = DockerManifest {
             id: Uuid::new_v4(), package_repository_id: repository_id, image_name: name.clone(),
             digest: Digest::of(b"other-manifest-bytes"), media_type: DockerMediaType::DockerV2Manifest,
-            body: b"{}".to_vec(), created_at: chrono::Utc::now(),
+            body: b"{}".to_vec(), created_at: time::OffsetDateTime::now_utc(),
         };
         manifests.insert_manifest(&manifest_b, &[blob_digest.clone()]).await.unwrap();
 
@@ -181,7 +181,7 @@ mod tests {
         let manifest_b = DockerManifest {
             id: Uuid::new_v4(), package_repository_id: repository_id, image_name: name.clone(),
             digest: Digest::of(b"other-manifest-bytes"), media_type: DockerMediaType::DockerV2Manifest,
-            body: b"{}".to_vec(), created_at: chrono::Utc::now(),
+            body: b"{}".to_vec(), created_at: time::OffsetDateTime::now_utc(),
         };
         manifests.insert_manifest(&manifest_b, &[other_blob.clone()]).await.unwrap();
         manifests.set_tag(repository_id, &name, "v2", manifest_b.id).await.unwrap();
@@ -377,7 +377,7 @@ mod tests {
             let manifest = DockerManifest {
                 id: Uuid::new_v4(), package_repository_id: repository_id, image_name: name.clone(),
                 digest: Digest::of(b"phase-2-loop-manifest"), media_type: DockerMediaType::DockerV2Manifest,
-                body: b"{}".to_vec(), created_at: chrono::Utc::now(),
+                body: b"{}".to_vec(), created_at: time::OffsetDateTime::now_utc(),
             };
             manifests.insert_manifest(&manifest, &[digest_a.clone(), digest_b.clone()]).await.unwrap();
             sqlx::query!("UPDATE docker_blobs SET reference_count = 0 WHERE digest = ANY($1)", &[digest_a.as_str().to_string(), digest_b.as_str().to_string()] as &[String]).execute(&pool).await.unwrap();

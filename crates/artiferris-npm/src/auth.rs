@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum_extra::TypedHeader;
 use axum_extra::headers::{Authorization, authorization::Bearer};
-use chrono::Utc;
+use time::OffsetDateTime;
 use artiferris_application::use_cases::api_token::hash_api_token;
 use uuid::Uuid;
 
@@ -19,7 +19,7 @@ pub struct NpmAuthUser {
 }
 
 /// How stale a token's `last_used_at` may get before a request bothers to write it again.
-const LAST_USED_REFRESH: chrono::Duration = chrono::Duration::minutes(1);
+const LAST_USED_REFRESH: time::Duration = time::Duration::minutes(1);
 
 impl FromRequestParts<NpmState> for NpmAuthUser {
     type Rejection = StatusCode;
@@ -49,7 +49,7 @@ impl FromRequestParts<NpmState> for NpmAuthUser {
         }
         // Touch last_used_at only after every validity check passed, at most once a minute, so parallel installs do not
         // all write one row.
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         if token.last_used_at.is_none_or(|last| now - last >= LAST_USED_REFRESH) {
             let _ = state.api_tokens.touch_last_used_at(token.id, now).await;
         }

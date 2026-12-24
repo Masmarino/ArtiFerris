@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get};
 use axum::{Json, Router};
 use artiferris_domain::audit::SecurityEvent;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -19,8 +19,10 @@ pub fn router() -> Router<AppState> {
 struct TokenResponse {
     id: Uuid,
     label: String,
-    created_at: DateTime<Utc>,
-    last_used_at: Option<DateTime<Utc>>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+    created_at: OffsetDateTime,
+    #[serde(with = "artiferris_domain::rfc3339::option")]
+    last_used_at: Option<OffsetDateTime>,
 }
 
 async fn list_tokens(State(state): State<AppState>, user: AuthUser) -> Result<Json<Vec<TokenResponse>>, (StatusCode, Json<ErrorResponse>)> {
@@ -351,7 +353,7 @@ mod tests {
 
     async fn expiry_in_days(state: &AppState, user_id: Uuid) -> i64 {
         let tokens = state.api_tokens.list_for_user(user_id).await.unwrap();
-        (tokens[0].expires_at.unwrap() - chrono::Utc::now()).num_days()
+        (tokens[0].expires_at.unwrap() - time::OffsetDateTime::now_utc()).whole_days()
     }
 
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]

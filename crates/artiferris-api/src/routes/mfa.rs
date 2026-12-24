@@ -163,8 +163,10 @@ async fn regenerate_backup_codes(
 struct PasskeySummaryResponse {
     id: uuid::Uuid,
     name: String,
-    created_at: chrono::DateTime<chrono::Utc>,
-    last_used_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(with = "artiferris_domain::rfc3339")]
+    created_at: time::OffsetDateTime,
+    #[serde(with = "artiferris_domain::rfc3339::option")]
+    last_used_at: Option<time::OffsetDateTime>,
 }
 
 impl From<artiferris_application::use_cases::webauthn::PasskeySummary> for PasskeySummaryResponse {
@@ -688,7 +690,7 @@ mod tests {
         let passkey_id = Uuid::new_v4();
         state
             .webauthn_credentials
-            .insert(&artiferris_domain::webauthn::WebauthnCredential { id: passkey_id, user_id, name: "MacBook".to_string(), passkey_data: b"opaque".to_vec(), created_at: chrono::Utc::now(), last_used_at: None }, None)
+            .insert(&artiferris_domain::webauthn::WebauthnCredential { id: passkey_id, user_id, name: "MacBook".to_string(), passkey_data: b"opaque".to_vec(), created_at: time::OffsetDateTime::now_utc(), last_used_at: None }, None)
             .await
             .unwrap();
         let app = build_router(state.clone());

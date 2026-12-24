@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -68,7 +68,8 @@ pub struct DependencyAuditFinding {
 pub struct DependencyAuditResult {
     pub id: Uuid,
     pub npm_package_version_id: Uuid,
-    pub scanned_at: DateTime<Utc>,
+    #[serde(with = "crate::rfc3339")]
+    pub scanned_at: OffsetDateTime,
     pub packages_scanned: i32,
     /// `true` if the walk was capped before covering the whole tree.
     pub truncated: bool,

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::api_token::ApiTokenWithOwner;
 use artiferris_domain::audit::SecurityAuditRecord;
 use uuid::Uuid;
@@ -18,9 +18,9 @@ pub struct AdminApiTokenEntry {
     pub organization_id: Uuid,
     pub owner_is_super_admin: bool,
     pub label: String,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: Option<DateTime<Utc>>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: OffsetDateTime,
+    pub last_used_at: Option<OffsetDateTime>,
+    pub revoked_at: Option<OffsetDateTime>,
 }
 
 impl From<ApiTokenWithOwner> for AdminApiTokenEntry {
@@ -108,7 +108,7 @@ mod tests {
         async fn find_by_hash(&self, _token_hash: &str) -> Result<Option<ApiToken>, DomainError> {
             unreachable!()
         }
-        async fn touch_last_used_at(&self, _id: Uuid, _used_at: DateTime<Utc>) -> Result<(), DomainError> {
+        async fn touch_last_used_at(&self, _id: Uuid, _used_at: OffsetDateTime) -> Result<(), DomainError> {
             unreachable!()
         }
         async fn revoke(&self, _id: Uuid, _user_id: Uuid) -> Result<bool, DomainError> {
@@ -116,7 +116,7 @@ mod tests {
         }
         async fn revoke_any(&self, id: Uuid, _audit: Option<&artiferris_domain::audit::SecurityAuditRecord>) -> Result<(), DomainError> {
             if let Some(t) = self.tokens.lock().unwrap().iter_mut().find(|t| t.token.id == id) {
-                t.token.revoked_at = Some(Utc::now());
+                t.token.revoked_at = Some(OffsetDateTime::now_utc());
             }
             Ok(())
         }
@@ -129,7 +129,7 @@ mod tests {
                 user_id: Uuid::new_v4(),
                 token_hash: format!("hash-{label}"),
                 label: label.to_string(),
-                created_at: Utc::now(),
+                created_at: OffsetDateTime::now_utc(),
                 last_used_at: None,
                 revoked_at: None,
                 expires_at: None,

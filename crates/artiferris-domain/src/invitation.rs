@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::audit::AdminAuditRecord;
@@ -13,7 +13,7 @@ pub struct UserInvitation {
     pub user_id: Uuid,
     /// SHA-256 hex digest of the mailed token — the raw token is never stored.
     pub token_hash: String,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: OffsetDateTime,
 }
 
 #[async_trait]
@@ -26,7 +26,7 @@ pub trait UserInvitationPort: Send + Sync {
     async fn list_pending_user_ids(&self, user_ids: &[Uuid]) -> Result<HashSet<Uuid>, DomainError>;
     /// Batched: when each of these users' invitation expires, for those who have one (expired or not). One lookup per
     /// user by default; a store overrides it with a single query.
-    async fn invitation_expiries(&self, user_ids: &[Uuid]) -> Result<std::collections::HashMap<Uuid, chrono::DateTime<chrono::Utc>>, DomainError> {
+    async fn invitation_expiries(&self, user_ids: &[Uuid]) -> Result<std::collections::HashMap<Uuid, time::OffsetDateTime>, DomainError> {
         let mut expiries = std::collections::HashMap::new();
         for &user_id in user_ids {
             if let Some(invitation) = self.find_by_user_id(user_id).await? {

@@ -11,7 +11,7 @@ use artiferris_domain::organization::OrganizationRepositoryPort;
 use artiferris_domain::password_reset::{PasswordReset, PasswordResetPort};
 use artiferris_domain::sso::IdentityProviderRepositoryPort;
 use artiferris_domain::user::{Password, PasswordHasherPort, UserRepositoryPort, UserSecurityPort};
-use chrono::{Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::error::ApplicationError;
@@ -81,7 +81,7 @@ impl AdminResetPasswordUseCase {
         // link and the administrator tries again.
         self.users.update_password(user.id, unusable, Some(&audit)).await?;
         let token = generate_invitation_token();
-        self.resets.replace(&PasswordReset { user_id: user.id, token_hash: hash_invitation_token(&token), expires_at: Utc::now() + Duration::hours(PASSWORD_RESET_TTL_HOURS) }).await?;
+        self.resets.replace(&PasswordReset { user_id: user.id, token_hash: hash_invitation_token(&token), expires_at: OffsetDateTime::now_utc() + Duration::hours(PASSWORD_RESET_TTL_HOURS) }).await?;
 
         let reset_url = format!("{}/reset-password#token={token}", organization_origin(&self.artiferris_base_domain, &organization));
         let Some(address) = verified_address(self.security.as_ref(), &user).await else {

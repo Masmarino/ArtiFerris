@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use chrono::Utc;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// Bounds memory when an unbounded number of distinct clients show up within one hour.
@@ -39,7 +39,7 @@ impl DownloadDedupe {
     /// True the first time `client` is seen for this repository and name in the current hour. A client past its share of the
     /// table, or any client once the table is full, goes uncounted until the next hour rather than let a flood inflate the counters.
     pub fn first_in_hour(&self, client: &str, repository_id: Uuid, name: &str) -> bool {
-        self.first_in_hour_at(Utc::now().timestamp() / HOUR_SECONDS, client, repository_id, name)
+        self.first_in_hour_at(OffsetDateTime::now_utc().unix_timestamp() / HOUR_SECONDS, client, repository_id, name)
     }
 
     fn first_in_hour_at(&self, hour: i64, client: &str, repository_id: Uuid, name: &str) -> bool {

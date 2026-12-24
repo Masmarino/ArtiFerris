@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use artiferris_domain::docker_registry::{DockerImageName, DockerManifestRepositoryPort};
 use artiferris_domain::download_stats::DownloadStatsPort;
 use artiferris_domain::npm_package::{NpmPackageName, NpmPackageRepositoryPort, NpmVersion};
@@ -13,7 +13,7 @@ use crate::error::ApplicationError;
 
 pub struct NpmVersionDetail {
     pub version: String,
-    pub published_at: DateTime<Utc>,
+    pub published_at: OffsetDateTime,
     pub size_bytes: i64,
     pub deprecated: bool,
     pub deprecated_message: Option<String>,
@@ -99,7 +99,7 @@ pub struct DockerTagDetail {
     pub tag: String,
     pub digest: String,
     pub media_type: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
     /// Config plus layers, as the manifest declares them. `None` for a manifest list or index, or an unreadable body.
     pub size_bytes: Option<i64>,
 }
@@ -178,7 +178,7 @@ mod tests {
         async fn downloads_last_7_days(&self, _repository_id: Uuid, _format: RepositoryFormat, _name: &str) -> Result<i64, artiferris_domain::error::DomainError> {
             Ok(self.0)
         }
-        async fn prune_before(&self, _day: chrono::NaiveDate) -> Result<u64, artiferris_domain::error::DomainError> {
+        async fn prune_before(&self, _day: time::Date) -> Result<u64, artiferris_domain::error::DomainError> {
             Ok(0)
         }
     }
@@ -193,7 +193,7 @@ mod tests {
         }
     }
     use crate::use_cases::npm_test_support::FakePackages;
-    use chrono::Duration;
+    use time::Duration;
     use artiferris_domain::docker_registry::{Digest, DockerManifest, DockerMediaType};
     use artiferris_domain::npm_package::{NpmPackage, NpmPackageOrigin, NpmPackageVersion, NpmVersion};
 
@@ -213,8 +213,8 @@ mod tests {
             id: Uuid::new_v4(),
             package_repository_id: repository_id,
             name: name.clone(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             metadata_fetched_at: None,
             cached_metadata: None,
         };
@@ -234,7 +234,7 @@ mod tests {
                 deprecated: false,
                 deprecated_message: None,
                 published_by: None,
-                published_at: Utc::now() - Duration::days(1),
+                published_at: OffsetDateTime::now_utc() - Duration::days(1),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -252,7 +252,7 @@ mod tests {
                 deprecated: true,
                 deprecated_message: Some("use v3 instead".to_string()),
                 published_by: None,
-                published_at: Utc::now(),
+                published_at: OffsetDateTime::now_utc(),
                 origin: NpmPackageOrigin::Local,
             })
             .await
@@ -284,7 +284,7 @@ mod tests {
             digest: Digest::of(b"{}"),
             media_type: DockerMediaType::OciManifest,
             body: b"{}".to_vec(),
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
         };
         manifests.insert_manifest(&manifest, &[]).await.unwrap();
         manifests.set_tag(repository_id, &name, "latest", manifest.id).await.unwrap();
@@ -304,7 +304,7 @@ mod tests {
         let packages = Arc::new(FakePackages::new());
         let repository_id = Uuid::new_v4();
         let name = NpmPackageName::parse("widget").unwrap();
-        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         packages.create_package(&package).await.unwrap();
         for (version, readme, days_ago) in readmes {
             let version = NpmVersion::parse(version).unwrap();
@@ -325,7 +325,7 @@ mod tests {
                     deprecated: false,
                     deprecated_message: None,
                     published_by: None,
-                    published_at: Utc::now() - Duration::days(*days_ago),
+                    published_at: OffsetDateTime::now_utc() - Duration::days(*days_ago),
                     origin: NpmPackageOrigin::Local,
                 })
                 .await
@@ -384,7 +384,7 @@ mod tests {
         let packages = Arc::new(FakePackages::new());
         let repository_id = Uuid::new_v4();
         let name = NpmPackageName::parse("widget").unwrap();
-        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         packages.create_package(&package).await.unwrap();
         for i in 0..300 {
             packages
@@ -400,7 +400,7 @@ mod tests {
                     deprecated: false,
                     deprecated_message: None,
                     published_by: None,
-                    published_at: Utc::now() - Duration::seconds(300 - i),
+                    published_at: OffsetDateTime::now_utc() - Duration::seconds(300 - i),
                     origin: NpmPackageOrigin::Local,
                 })
                 .await
@@ -433,7 +433,7 @@ mod tests {
         let packages = Arc::new(FakePackages::new());
         let repository_id = Uuid::new_v4();
         let name = NpmPackageName::parse("widget").unwrap();
-        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         packages.create_package(&package).await.unwrap();
         for (version, readme, days_ago) in &readmes {
             packages
@@ -449,7 +449,7 @@ mod tests {
                     deprecated: false,
                     deprecated_message: None,
                     published_by: None,
-                    published_at: Utc::now() - Duration::days(*days_ago),
+                    published_at: OffsetDateTime::now_utc() - Duration::days(*days_ago),
                     origin: NpmPackageOrigin::Local,
                 })
                 .await
@@ -472,7 +472,7 @@ mod tests {
         let name = DockerImageName::parse("my-app").unwrap();
         for (tag, size) in [("1.0", 100), ("2.0", 200), ("3.0", 300)] {
             let body = format!(r#"{{"config":{{"size":0}},"layers":[{{"size":{size}}}]}}"#).into_bytes();
-            let manifest = DockerManifest { id: Uuid::new_v4(), package_repository_id: repository_id, image_name: name.clone(), digest: Digest::of(&body), media_type: DockerMediaType::DockerV2Manifest, body, created_at: Utc::now() };
+            let manifest = DockerManifest { id: Uuid::new_v4(), package_repository_id: repository_id, image_name: name.clone(), digest: Digest::of(&body), media_type: DockerMediaType::DockerV2Manifest, body, created_at: OffsetDateTime::now_utc() };
             manifests.insert_manifest(&manifest, &[]).await.unwrap();
             manifests.set_tag(repository_id, &name, tag, manifest.id).await.unwrap();
         }
@@ -489,7 +489,7 @@ mod tests {
         let name = DockerImageName::parse("my-app").unwrap();
         for i in 0..count {
             let body = body_of(i);
-            let manifest = DockerManifest { id: Uuid::new_v4(), package_repository_id: repository_id, image_name: name.clone(), digest: Digest::of(&body), media_type: DockerMediaType::DockerV2Manifest, body, created_at: Utc::now() };
+            let manifest = DockerManifest { id: Uuid::new_v4(), package_repository_id: repository_id, image_name: name.clone(), digest: Digest::of(&body), media_type: DockerMediaType::DockerV2Manifest, body, created_at: OffsetDateTime::now_utc() };
             manifests.insert_manifest(&manifest, &[]).await.unwrap();
             manifests.set_tag(repository_id, &name, &format!("t{i:03}"), manifest.id).await.unwrap();
         }
@@ -542,7 +542,7 @@ mod tests {
         let repository_id = Uuid::new_v4();
         let name = DockerImageName::parse("my-app").unwrap();
         let body = br#"{"config":{"size":10},"layers":[{"size":90}]}"#.to_vec();
-        let manifest = DockerManifest { id: Uuid::new_v4(), package_repository_id: repository_id, image_name: name.clone(), digest: Digest::of(&body), media_type: DockerMediaType::DockerV2Manifest, body, created_at: Utc::now() };
+        let manifest = DockerManifest { id: Uuid::new_v4(), package_repository_id: repository_id, image_name: name.clone(), digest: Digest::of(&body), media_type: DockerMediaType::DockerV2Manifest, body, created_at: OffsetDateTime::now_utc() };
         manifests.insert_manifest(&manifest, &[]).await.unwrap();
         manifests.set_tag(repository_id, &name, "1.0", manifest.id).await.unwrap();
 

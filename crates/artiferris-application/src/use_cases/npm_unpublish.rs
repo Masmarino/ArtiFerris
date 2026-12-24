@@ -77,17 +77,17 @@ mod tests {
     use artiferris_domain::npm_package::{NpmPackage, NpmPackageName, NpmPackageOrigin, NpmPackageVersion, NpmVersion, NpmPackageRepositoryPort};
     use artiferris_domain::storage::StorageBackendPort;
     use uuid::Uuid;
-    use chrono::Utc;
+    use time::OffsetDateTime;
     use std::sync::Arc;
 
     async fn seed_one_version(packages: &FakePackages, storage: &FakeStorage, repository_id: Uuid, name: &NpmPackageName, version: &NpmVersion) -> Uuid {
-        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: Utc::now(), updated_at: Utc::now(), metadata_fetched_at: None, cached_metadata: None };
+        let package = NpmPackage { id: Uuid::new_v4(), package_repository_id: repository_id, name: name.clone(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         packages.create_package(&package).await.unwrap();
         storage.write(repository_id, "left-pad/-/left-pad-1.0.0.tgz", b"bytes").await.unwrap();
         packages.insert_version(&NpmPackageVersion {
             id: Uuid::new_v4(), npm_package_id: package.id, version: version.clone(), manifest: serde_json::json!({}),
             shasum: "s".into(), integrity: "i".into(), tarball_storage_key: "left-pad/-/left-pad-1.0.0.tgz".into(),
-            tarball_size_bytes: 5, deprecated: false, deprecated_message: None, published_by: None, published_at: Utc::now(),
+            tarball_size_bytes: 5, deprecated: false, deprecated_message: None, published_by: None, published_at: OffsetDateTime::now_utc(),
             origin: NpmPackageOrigin::Local,
         }).await.unwrap();
         package.id
@@ -160,7 +160,7 @@ mod tests {
         packages.insert_version(&NpmPackageVersion {
             id: Uuid::new_v4(), npm_package_id: package_id, version: v2.clone(), manifest: serde_json::json!({}),
             shasum: "s2".into(), integrity: "i2".into(), tarball_storage_key: "left-pad/-/left-pad-2.0.0.tgz".into(),
-            tarball_size_bytes: 5, deprecated: false, deprecated_message: None, published_by: None, published_at: Utc::now(),
+            tarball_size_bytes: 5, deprecated: false, deprecated_message: None, published_by: None, published_at: OffsetDateTime::now_utc(),
             origin: NpmPackageOrigin::Local,
         }).await.unwrap();
 
@@ -208,7 +208,7 @@ mod tests {
         packages.insert_version(&NpmPackageVersion {
             id: Uuid::new_v4(), npm_package_id: package_id, version: v2.clone(), manifest: serde_json::json!({}),
             shasum: "s2".into(), integrity: "i2".into(), tarball_storage_key: "left-pad/-/left-pad-2.0.0.tgz".into(),
-            tarball_size_bytes: 5, deprecated: false, deprecated_message: None, published_by: None, published_at: Utc::now(),
+            tarball_size_bytes: 5, deprecated: false, deprecated_message: None, published_by: None, published_at: OffsetDateTime::now_utc(),
             origin: NpmPackageOrigin::Local,
         }).await.unwrap();
         let use_case = UnpublishNpmPackageUseCase::new(packages.clone(), storage, Arc::new(FakeEvents::new()));

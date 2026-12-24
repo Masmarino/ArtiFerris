@@ -61,7 +61,7 @@ mod tests {
     use artiferris_domain::permission::{PermissionEvent, Role};
     use artiferris_domain::system_settings::SystemSettings;
     use artiferris_domain::user::{User, Username};
-    use chrono::Utc;
+    use time::OffsetDateTime;
     use uuid::Uuid;
 
     const KEY: &str = "test-secrets-encryption-key-of-enough-length";
@@ -74,8 +74,8 @@ mod tests {
             is_super_admin: false,
             is_organization_admin: false,
             organization_id: PUBLIC_ORGANIZATION_ID,
-            created_at: Utc::now(),
-            tokens_valid_after: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            tokens_valid_after: OffsetDateTime::now_utc(),
             email: Some(format!("{name}@example.com")),
         }
     }
@@ -113,7 +113,7 @@ mod tests {
         let batch = ImportBatch {
             actor_id,
             organization_id: PUBLIC_ORGANIZATION_ID,
-            invitations: vec![UserInvitation { user_id: member.id, token_hash: "hash".to_string(), expires_at: Utc::now() + chrono::Duration::hours(24) }],
+            invitations: vec![UserInvitation { user_id: member.id, token_hash: "hash".to_string(), expires_at: OffsetDateTime::now_utc() + time::Duration::hours(24) }],
             permission_streams: vec![PermissionStream { user_id: member.id, repository_id: hosted_id, events: vec![PermissionEvent::Granted { user_id: member.id, repository_id: hosted_id, role: Role::Write }] }],
             users: vec![member],
             repository_streams: vec![

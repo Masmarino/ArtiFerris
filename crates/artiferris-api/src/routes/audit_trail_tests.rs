@@ -332,7 +332,7 @@ async fn configuration_export_and_import_are_recorded_as_instance_level_counts(p
     assert_eq!(exported.payload["repositories"], 0);
 
     let import = serde_json::json!({
-        "users": [{ "id": Uuid::new_v4(), "username": "restored", "is_super_admin": false, "created_at": chrono::Utc::now(), "email": null }],
+        "users": [{ "id": Uuid::new_v4(), "username": "restored", "is_super_admin": false, "created_at": artiferris_domain::rfc3339::format(time::OffsetDateTime::now_utc()), "email": null }],
         "repositories": [], "permissions": [],
         "system_settings": { "max_login_attempts": 10, "login_attempt_window_seconds": 300, "session_ttl_hours": 12 }
     });
@@ -381,7 +381,7 @@ async fn totp_disable_and_passkey_removal_are_recorded(pool: sqlx::PgPool) {
     let passkey_id = Uuid::new_v4();
     f.state
         .webauthn_credentials
-        .insert(&artiferris_domain::webauthn::WebauthnCredential { id: passkey_id, user_id: member_id, name: "key".to_string(), passkey_data: vec![0u8; 8], created_at: chrono::Utc::now(), last_used_at: None }, None)
+        .insert(&artiferris_domain::webauthn::WebauthnCredential { id: passkey_id, user_id: member_id, name: "key".to_string(), passkey_data: vec![0u8; 8], created_at: time::OffsetDateTime::now_utc(), last_used_at: None }, None)
         .await
         .unwrap();
 
@@ -534,6 +534,35 @@ async fn a_malformed_cursor_is_a_bad_request_and_the_limit_is_capped(pool: sqlx:
     assert_eq!(status, StatusCode::OK);
     assert_eq!(page["entries"].as_array().unwrap().len(), 200);
     assert!(page["next_cursor"].is_string());
+}
+
+/// The log as an earlier release left it: dates, filters and a cursor handed out before the upgrade all still work.
+#[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
+async fn dates_and_cursors_from_an_earlier_release_still_read_the_same(pool: sqlx::PgPool) {
+    let f = fixture(pool.clone()).await;
+    sqlx::query(
+        "INSERT INTO domain_events (aggregate_type, aggregate_id, event_type, payload, version, occurred_at) \
+         SELECT 'Security', gen_random_uuid()::text, 'LoginFailed', '{}'::jsonb, 1, at::timestamptz \
+         FROM unnest(ARRAY['2025-12-31T23:59:59Z', '2026-01-01T00:00:00.120Z', '2026-01-01T00:00:00.123456Z', '2026-01-01T02:00:01+02:00']) at",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let dates = async |query: &str| -> Vec<String> {
+        let (status, page) = send(&f.app, "GET", &format!("/api/audit/events?aggregate_type=Security{query}"), &f.admin_token, None).await;
+        assert_eq!(status, StatusCode::OK, "{query}");
+        page["entries"].as_array().unwrap().iter().map(|e| e["occurred_at"].as_str().unwrap().to_string()).collect()
+    };
+    let all = ["2026-01-01T00:00:01Z", "2026-01-01T00:00:00.123456Z", "2026-01-01T00:00:00.120Z", "2025-12-31T23:59:59Z"];
+
+    assert_eq!(dates("").await, all);
+    assert_eq!(dates("&from=2026-01-01T00:00:00.000Z").await, all[..3]);
+    assert_eq!(dates("&from=2026-01-01T02:00:00%2B02:00&to=2026-01-01T00:00:00.5Z").await, all[1..3]);
+    // base64url of "1767225600123456.ffffffff-ffff-ffff-ffff-ffffffffffff"
+    assert_eq!(dates("&cursor=MTc2NzIyNTYwMDEyMzQ1Ni5mZmZmZmZmZi1mZmZmLWZmZmYtZmZmZi1mZmZmZmZmZmZmZmY").await, all[1..]);
+
+    let (status, _) = send(&f.app, "GET", "/api/audit/events?from=2026-01-01", &f.admin_token, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 async fn every_page(app: &Router, token: &str, query: &str, limit: usize) -> Vec<serde_json::Value> {
@@ -776,7 +805,7 @@ async fn an_activation_is_rolled_back_when_its_audit_row_cannot_be_written(pool:
     let token = "known-activation-token";
     f.state
         .user_invitations
-        .upsert(&artiferris_domain::invitation::UserInvitation { user_id, token_hash: artiferris_application::use_cases::invitation::hash_invitation_token(token), expires_at: chrono::Utc::now() + chrono::Duration::hours(1) }, None)
+        .upsert(&artiferris_domain::invitation::UserInvitation { user_id, token_hash: artiferris_application::use_cases::invitation::hash_invitation_token(token), expires_at: time::OffsetDateTime::now_utc() + time::Duration::hours(1) }, None)
         .await
         .unwrap();
     let hash_before = f.state.users.find_by_id(user_id).await.unwrap().unwrap().password_hash;
@@ -839,7 +868,7 @@ async fn new_backup_codes_and_a_passkey_removal_are_rolled_back_when_their_audit
     let passkey_id = Uuid::new_v4();
     f.state
         .webauthn_credentials
-        .insert(&artiferris_domain::webauthn::WebauthnCredential { id: passkey_id, user_id: member_id, name: "key".to_string(), passkey_data: vec![0u8; 8], created_at: chrono::Utc::now(), last_used_at: None }, None)
+        .insert(&artiferris_domain::webauthn::WebauthnCredential { id: passkey_id, user_id: member_id, name: "key".to_string(), passkey_data: vec![0u8; 8], created_at: time::OffsetDateTime::now_utc(), last_used_at: None }, None)
         .await
         .unwrap();
     let hashes_before: Vec<String> = sqlx::query_scalar("SELECT code_hash FROM mfa_backup_codes WHERE user_id = $1 ORDER BY code_hash").bind(member_id).fetch_all(&pool).await.unwrap();

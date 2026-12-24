@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use artiferris_domain::download_stats::{DownloadCount, DownloadRecorderPort, DownloadStatsPort, RETENTION_DAYS};
 use artiferris_domain::package_repository::RepositoryFormat;
-use chrono::{NaiveDate, Utc};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::error::ApplicationError;
@@ -11,7 +11,7 @@ use crate::error::ApplicationError;
 /// Bounds memory if downloads of an unbounded number of distinct names ever arrive between two flushes.
 const MAX_BUFFERED_KEYS: usize = 200_000;
 
-type Key = (NaiveDate, Uuid, RepositoryFormat, String);
+type Key = (Date, Uuid, RepositoryFormat, String);
 
 /// Counts downloads in memory and hands them over in batches: a download never waits on the database. A crash loses at
 /// most the last flush interval of counts, which the figures (indicative by design) tolerate.
@@ -46,7 +46,7 @@ impl DownloadCounterBuffer {
 
 impl DownloadRecorderPort for DownloadCounterBuffer {
     fn record(&self, repository_id: Uuid, format: RepositoryFormat, name: &str) {
-        let key = (Utc::now().date_naive(), repository_id, format, name.to_string());
+        let key = (OffsetDateTime::now_utc().date(), repository_id, format, name.to_string());
         let mut counts = self.lock();
         if counts.len() >= MAX_BUFFERED_KEYS && !counts.contains_key(&key) {
             return;
@@ -89,7 +89,7 @@ impl PruneDownloadStatsUseCase {
     }
 
     pub async fn execute(&self) -> Result<u64, ApplicationError> {
-        let oldest_kept = Utc::now().date_naive() - chrono::Duration::days(RETENTION_DAYS);
+        let oldest_kept = OffsetDateTime::now_utc().date() - time::Duration::days(RETENTION_DAYS);
         Ok(self.store.prune_before(oldest_kept).await?)
     }
 }
@@ -105,7 +105,7 @@ mod tests {
     struct RecordingStore {
         batches: Mutex<Vec<Vec<DownloadCount>>>,
         fail: Mutex<bool>,
-        pruned_before: Mutex<Option<NaiveDate>>,
+        pruned_before: Mutex<Option<Date>>,
     }
 
     #[async_trait]
@@ -120,7 +120,7 @@ mod tests {
         async fn downloads_last_7_days(&self, _repository_id: Uuid, _format: RepositoryFormat, _name: &str) -> Result<i64, DomainError> {
             Ok(0)
         }
-        async fn prune_before(&self, day: NaiveDate) -> Result<u64, DomainError> {
+        async fn prune_before(&self, day: Date) -> Result<u64, DomainError> {
             *self.pruned_before.lock().unwrap() = Some(day);
             Ok(3)
         }
@@ -144,7 +144,7 @@ mod tests {
         let mut drained = buffer.drain();
         drained.sort_by(|a, b| (a.format as u8, &a.name).cmp(&(b.format as u8, &b.name)));
         assert_eq!(drained.iter().map(|c| (c.name.as_str(), c.downloads)).collect::<Vec<_>>(), vec![("left-pad", 3), ("right-pad", 1), ("left-pad", 1)]);
-        assert!(drained.iter().all(|c| c.day == Utc::now().date_naive() && c.repository_id == repository));
+        assert!(drained.iter().all(|c| c.day == OffsetDateTime::now_utc().date() && c.repository_id == repository));
     }
 
     #[test]
@@ -196,6 +196,6 @@ mod tests {
         let removed = PruneDownloadStatsUseCase::new(store.clone()).execute().await.unwrap();
 
         assert_eq!(removed, 3);
-        assert_eq!(store.pruned_before.lock().unwrap().unwrap(), Utc::now().date_naive() - chrono::Duration::days(RETENTION_DAYS));
+        assert_eq!(store.pruned_before.lock().unwrap().unwrap(), OffsetDateTime::now_utc().date() - time::Duration::days(RETENTION_DAYS));
     }
 }

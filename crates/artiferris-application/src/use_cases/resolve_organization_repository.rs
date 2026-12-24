@@ -99,7 +99,7 @@ mod tests {
             display_name: "alice".to_string(),
             is_public: false,
             is_personal: true,
-            created_at: chrono::Utc::now(),
+            created_at: time::OffsetDateTime::now_utc(),
         };
         f.organizations.create(&personal).await.unwrap();
         CreatePackageRepositoryUseCase::new(f.store.clone(), f.store.clone())

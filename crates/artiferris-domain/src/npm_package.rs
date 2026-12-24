@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -135,9 +135,9 @@ pub struct NpmPackage {
     pub id: Uuid,
     pub package_repository_id: Uuid,
     pub name: NpmPackageName,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub metadata_fetched_at: Option<DateTime<Utc>>,
+    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
+    pub metadata_fetched_at: Option<OffsetDateTime>,
     pub cached_metadata: Option<serde_json::Value>,
 }
 
@@ -154,7 +154,7 @@ pub struct NpmPackageVersion {
     pub deprecated: bool,
     pub deprecated_message: Option<String>,
     pub published_by: Option<Uuid>,
-    pub published_at: DateTime<Utc>,
+    pub published_at: OffsetDateTime,
     pub origin: NpmPackageOrigin,
 }
 
@@ -168,7 +168,7 @@ pub struct NpmPackageVersionSummary {
     pub tarball_size_bytes: i64,
     pub deprecated: bool,
     pub deprecated_message: Option<String>,
-    pub published_at: DateTime<Utc>,
+    pub published_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone)]
@@ -217,7 +217,7 @@ pub trait NpmPackageRepositoryPort: Send + Sync {
     async fn touch_metadata_fetched_at(
         &self,
         npm_package_id: Uuid,
-        fetched_at: DateTime<Utc>,
+        fetched_at: OffsetDateTime,
     ) -> Result<(), DomainError>;
 
     async fn set_cached_metadata(&self, npm_package_id: Uuid, metadata: serde_json::Value) -> Result<(), DomainError>;
