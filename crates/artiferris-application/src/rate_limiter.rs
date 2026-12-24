@@ -93,6 +93,12 @@ impl RateLimiter {
         Self::with_clock(hash_secret, Arc::new(|| SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()))
     }
 
+    /// A limiter whose minute never ends, for tests that spend a whole budget: with the real clock, one that runs across
+    /// the turn of a minute gets part of its budget back.
+    pub fn with_frozen_clock(hash_secret: &[u8]) -> Self {
+        Self::with_clock(hash_secret, Arc::new(|| WINDOW))
+    }
+
     fn with_clock(hash_secret: &[u8], clock: Clock) -> Self {
         Self { instance: Uuid::new_v4(), hash_secret: hash_secret.to_vec(), clock, entries: Mutex::new(HashMap::new()) }
     }

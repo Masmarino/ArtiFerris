@@ -66,7 +66,7 @@ mod tests {
     async fn app_with_limit(pool: sqlx::PgPool, per_minute: usize) -> (axum::Router, crate::DockerState, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let mut state = test_state(pool, dir.path()).await;
-        state.guard = Arc::new(RequestGuard::default().with_anonymous_limit(Arc::new(RateLimiter::default()), per_minute));
+        state.guard = Arc::new(RequestGuard::default().with_anonymous_limit(Arc::new(RateLimiter::with_frozen_clock(b"")), per_minute));
         (crate::router(state.clone()), state, dir)
     }
 

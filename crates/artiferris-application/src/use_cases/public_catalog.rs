@@ -795,14 +795,16 @@ mod scope_tests {
         let second = repository(&pool, acme, "second").await;
         let me = caller(acme);
         grant(&pool, me.user_id, first).await;
-        let (use_case, catalog, _) = use_case(&pool, Duration::from_millis(200));
+        let (use_case, catalog, _) = use_case(&pool, SCOPE_CACHE_TTL);
         use_case.execute(&me, None, RawCatalogSearch::default()).await.unwrap();
 
         grant(&pool, me.user_id, second).await;
         use_case.execute(&me, None, RawCatalogSearch::default()).await.unwrap();
         assert_eq!(last_scope(&catalog), sorted(vec![first]), "still the remembered scope inside the window");
 
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        for (cached_at, _) in use_case.scopes.lock().unwrap().values_mut() {
+            *cached_at = cached_at.checked_sub(SCOPE_CACHE_TTL).unwrap();
+        }
         use_case.execute(&me, None, RawCatalogSearch::default()).await.unwrap();
         assert_eq!(last_scope(&catalog), sorted(vec![first, second]));
     }

@@ -278,6 +278,17 @@ pub async fn record_admin_event(state: &AppState, event: artiferris_domain::audi
     }
 }
 
+#[cfg(not(test))]
+fn anonymous_limiter(hash_secret: &[u8]) -> artiferris_application::rate_limiter::RateLimiter {
+    artiferris_application::rate_limiter::RateLimiter::new(hash_secret)
+}
+
+/// The tests build the whole state, and several spend a whole budget: see `with_frozen_clock`.
+#[cfg(test)]
+fn anonymous_limiter(hash_secret: &[u8]) -> artiferris_application::rate_limiter::RateLimiter {
+    artiferris_application::rate_limiter::RateLimiter::with_frozen_clock(hash_secret)
+}
+
 impl AppState {
     pub fn build(pool: PgPool, config: &Config) -> Self {
         let started_at = Instant::now();
@@ -529,7 +540,7 @@ impl AppState {
                     Default::default()
                 }),
             ),
-            anonymous_limiter: Arc::new(artiferris_application::rate_limiter::RateLimiter::new(&artiferris_infrastructure::rate_limit_hash_key(&config.jwt_secret))),
+            anonymous_limiter: Arc::new(anonymous_limiter(&artiferris_infrastructure::rate_limit_hash_key(&config.jwt_secret))),
             rate_limit_store: Arc::new(artiferris_infrastructure::postgres::rate_limit_store::PostgresRateLimitStore::new(pool.clone())),
             anonymous_registry_reads_per_minute: artiferris_application::rate_limiter::parse_anonymous_registry_reads_per_minute(std::env::var("ANONYMOUS_REGISTRY_READS_PER_MINUTE").ok().as_deref()).unwrap_or_else(|message| panic!("{message}")),
             audit_throttle: LoginThrottle::new(),

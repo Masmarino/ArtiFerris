@@ -355,9 +355,10 @@ mod tests {
         #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
         async fn a_digests_phase_2_failure_does_not_skip_a_later_digests_own_decrement(pool: sqlx::PgPool) {
             let dir = tempfile::tempdir().unwrap();
+            // Long enough for a loaded machine to connect, shorter than the time the bystander keeps the only connection.
             let starved_pool = sqlx::postgres::PgPoolOptions::new()
                 .max_connections(1)
-                .acquire_timeout(std::time::Duration::from_millis(300))
+                .acquire_timeout(std::time::Duration::from_secs(2))
                 .connect_with((*pool.connect_options()).clone())
                 .await
                 .unwrap();
@@ -417,7 +418,7 @@ mod tests {
                     rt_handle.block_on(async move {
                         let _ = queued_tx.send(());
                         let conn = starved_pool.acquire().await.unwrap();
-                        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
                         drop(conn);
                     })
                 })
