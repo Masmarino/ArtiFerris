@@ -86,6 +86,11 @@
           "slug": "api-publique",
           "title": "API publique",
           "description": "Les routes du catalogue, des paquets et des images."
+        },
+        {
+          "slug": "jetons",
+          "title": "API avec un jeton",
+          "description": "Appeler l'API depuis un script : portées, actions réservées et codes de refus."
         }
       ]
     }

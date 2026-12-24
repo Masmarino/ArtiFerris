@@ -91,7 +91,7 @@ macro_rules! public_filter {
     };
 }
 
-/// A wider scope adds to the public repositories, never replaces them, and never includes a group (which has no
+/// A wider scope adds to the public repositories (`only_filter` aside), never replaces them, and never includes a group (which has no
 /// content of its own) or a deleted repository.
 macro_rules! all_filter {
     () => {
@@ -102,6 +102,13 @@ macro_rules! all_filter {
 macro_rules! listed_filter {
     () => {
         "p.repo_type IN ('hosted', 'proxy') AND p.deleted_at IS NULL AND (p.id = ANY($10) OR (p.repo_type = 'hosted' AND p.is_public))"
+    };
+}
+
+/// The one scope that leaves public repositories out: a token limited to some repositories sees no other.
+macro_rules! only_filter {
+    () => {
+        "p.repo_type IN ('hosted', 'proxy') AND p.deleted_at IS NULL AND p.id = ANY($10)"
     };
 }
 
@@ -119,12 +126,14 @@ macro_rules! search_params {
 const SEARCH_PUBLIC: &str = concat!(search_params!(), public_repositories!(public_filter!()));
 const SEARCH_ALL: &str = concat!(search_params!(), public_repositories!(all_filter!()));
 const SEARCH_LISTED: &str = concat!(search_params!(), public_repositories!(listed_filter!()));
+const SEARCH_ONLY: &str = concat!(search_params!(), public_repositories!(only_filter!()));
 
 fn repositories_cte(scope: &CatalogScope) -> &'static str {
     match scope {
         CatalogScope::PublicOnly => SEARCH_PUBLIC,
         CatalogScope::AllRepositories => SEARCH_ALL,
         CatalogScope::Repositories(_) => SEARCH_LISTED,
+        CatalogScope::Only(_) => SEARCH_ONLY,
     }
 }
 
@@ -523,7 +532,7 @@ impl PostgresPublicCatalog {
         };
         let rank_by_downloads = text.is_some() || query.sort == CatalogSort::Popular;
         let listed: &[Uuid] = match &query.scope {
-            CatalogScope::Repositories(ids) => ids,
+            CatalogScope::Repositories(ids) | CatalogScope::Only(ids) => ids,
             _ => &[],
         };
         let scope = if text.is_some() { CANDIDATES_WITH_TEXT } else { CANDIDATES_WITHOUT_TEXT };
@@ -1361,6 +1370,22 @@ mod tests {
         let mut names: Vec<_> = page.items.iter().map(|e| e.name.as_str()).collect();
         names.sort_unstable();
         assert_eq!(names, vec!["a-hosted", "a-proxy"]);
+    }
+
+    #[sqlx::test]
+    async fn the_only_scope_leaves_out_public_repositories_too(pool: PgPool) {
+        let listed = insert_repository(&pool, PUBLIC_ORG, "listed", "npm", "hosted", false).await;
+        let public = insert_repository(&pool, PUBLIC_ORG, "public", "npm", "hosted", true).await;
+        for (repo, name) in [(listed, "a-listed"), (public, "a-public")] {
+            add_npm(&pool, repo, name, vec![version("1.0.0", ago(1))], None).await;
+        }
+        let catalog = PostgresPublicCatalog::new(pool.clone());
+
+        for text in [None, Some("a-".to_string())] {
+            let page = catalog.search(&CatalogQuery { text, ..scoped(CatalogScope::Only(vec![listed])) }).await.unwrap();
+            assert_eq!(page.items.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), vec!["a-listed"]);
+        }
+        assert!(catalog.search(&scoped(CatalogScope::Only(vec![]))).await.unwrap().items.is_empty());
     }
 
     #[sqlx::test]

@@ -186,11 +186,32 @@ impl SearchReadableCatalogUseCase {
         Self { catalog, permissions, repositories, organizations, scopes: Mutex::new(HashMap::new()), scope_ttl }
     }
 
-    pub async fn execute(&self, caller: &ReadableRepositoriesCaller, raw: RawCatalogSearch) -> Result<CatalogSearchResult, ApplicationError> {
+    /// `only` is the list an API token is limited to: the search then leaves out everything else, public repositories
+    /// included.
+    pub async fn execute(&self, caller: &ReadableRepositoriesCaller, only: Option<&[Uuid]>, raw: RawCatalogSearch) -> Result<CatalogSearchResult, ApplicationError> {
         let mut query = validate(raw)?;
-        query.scope = self.scope(caller).await?;
+        let scope = self.scope(caller).await?;
+        query.scope = match only {
+            None => scope,
+            Some(only) => self.narrow(scope, only).await?,
+        };
         let page = self.catalog.search(&query).await?;
         Ok(CatalogSearchResult { page, current_page: query.page, per_page: query.per_page })
+    }
+
+    async fn narrow(&self, scope: CatalogScope, only: &[Uuid]) -> Result<CatalogScope, ApplicationError> {
+        let readable = match scope {
+            CatalogScope::AllRepositories => return Ok(CatalogScope::Only(only.to_vec())),
+            CatalogScope::Repositories(ids) | CatalogScope::Only(ids) => ids,
+            CatalogScope::PublicOnly => Vec::new(),
+        };
+        let mut kept = Vec::with_capacity(only.len());
+        for id in only {
+            if readable.contains(id) || self.repositories.find_by_id(*id).await?.is_some_and(|repository| repository.is_public) {
+                kept.push(*id);
+            }
+        }
+        Ok(CatalogScope::Only(kept))
     }
 
     async fn scope(&self, caller: &ReadableRepositoriesCaller) -> Result<CatalogScope, ApplicationError> {
@@ -646,7 +667,7 @@ mod scope_tests {
 
     async fn scope_for(pool: &PgPool, caller: ReadableRepositoriesCaller) -> CatalogScope {
         let (use_case, catalog, _) = use_case(pool, SCOPE_CACHE_TTL);
-        use_case.execute(&caller, RawCatalogSearch::default()).await.unwrap();
+        use_case.execute(&caller, None, RawCatalogSearch::default()).await.unwrap();
         let scope = last_scope(&catalog);
         match scope {
             CatalogScope::Repositories(mut ids) => {
@@ -719,10 +740,31 @@ mod scope_tests {
     }
 
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
+    async fn a_limited_token_searches_its_repositories_among_those_its_owner_reads(pool: PgPool) {
+        let acme = organization(&pool, "acme", false).await;
+        let granted = repository(&pool, acme, "granted").await;
+        let granted_elsewhere = repository(&pool, acme, "granted-elsewhere").await;
+        let not_granted = repository(&pool, acme, "not-granted").await;
+        let public = repository(&pool, acme, "public").await;
+        sqlx::query("UPDATE package_repository_projections SET is_public = true WHERE id = $1").bind(public).execute(&pool).await.unwrap();
+        let me = caller(acme);
+        grant(&pool, me.user_id, granted).await;
+        grant(&pool, me.user_id, granted_elsewhere).await;
+        let (use_case, catalog, _) = use_case(&pool, SCOPE_CACHE_TTL);
+
+        use_case.execute(&me, Some(&[granted, not_granted, public]), RawCatalogSearch::default()).await.unwrap();
+        assert_eq!(last_scope(&catalog), CatalogScope::Only(vec![granted, public]));
+
+        let root = ReadableRepositoriesCaller { is_super_admin: true, ..me };
+        use_case.execute(&root, Some(&[not_granted]), RawCatalogSearch::default()).await.unwrap();
+        assert_eq!(last_scope(&catalog), CatalogScope::Only(vec![not_granted]));
+    }
+
+    #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
     async fn the_query_is_validated_like_the_public_search_before_any_scope_is_computed(pool: PgPool) {
         let (use_case, catalog, permissions) = use_case(&pool, SCOPE_CACHE_TTL);
 
-        let error = use_case.execute(&caller(Uuid::new_v4()), RawCatalogSearch { per_page: Some(500), ..Default::default() }).await.unwrap_err();
+        let error = use_case.execute(&caller(Uuid::new_v4()), None, RawCatalogSearch { per_page: Some(500), ..Default::default() }).await.unwrap_err();
 
         assert!(matches!(error, ApplicationError::InvalidCatalogQuery(_)));
         assert!(catalog.seen.lock().unwrap().is_empty());
@@ -738,7 +780,7 @@ mod scope_tests {
         let (use_case, catalog, permissions) = use_case(&pool, SCOPE_CACHE_TTL);
 
         for _ in 0..5 {
-            use_case.execute(&me, RawCatalogSearch::default()).await.unwrap();
+            use_case.execute(&me, None, RawCatalogSearch::default()).await.unwrap();
         }
 
         assert_eq!(permissions.lookups.load(Ordering::SeqCst), 1, "one build for five searches");
@@ -754,14 +796,14 @@ mod scope_tests {
         let me = caller(acme);
         grant(&pool, me.user_id, first).await;
         let (use_case, catalog, _) = use_case(&pool, Duration::from_millis(200));
-        use_case.execute(&me, RawCatalogSearch::default()).await.unwrap();
+        use_case.execute(&me, None, RawCatalogSearch::default()).await.unwrap();
 
         grant(&pool, me.user_id, second).await;
-        use_case.execute(&me, RawCatalogSearch::default()).await.unwrap();
+        use_case.execute(&me, None, RawCatalogSearch::default()).await.unwrap();
         assert_eq!(last_scope(&catalog), sorted(vec![first]), "still the remembered scope inside the window");
 
         tokio::time::sleep(Duration::from_millis(250)).await;
-        use_case.execute(&me, RawCatalogSearch::default()).await.unwrap();
+        use_case.execute(&me, None, RawCatalogSearch::default()).await.unwrap();
         assert_eq!(last_scope(&catalog), sorted(vec![first, second]));
     }
 
@@ -776,12 +818,12 @@ mod scope_tests {
         let admin = ReadableRepositoriesCaller { user_id: me.user_id, is_organization_admin: true, ..me };
         let (use_case, catalog, _) = use_case(&pool, SCOPE_CACHE_TTL);
 
-        use_case.execute(&me, RawCatalogSearch::default()).await.unwrap();
-        use_case.execute(&her, RawCatalogSearch::default()).await.unwrap();
+        use_case.execute(&me, None, RawCatalogSearch::default()).await.unwrap();
+        use_case.execute(&her, None, RawCatalogSearch::default()).await.unwrap();
         assert_eq!(last_scope(&catalog), sorted(vec![hers]));
-        use_case.execute(&admin, RawCatalogSearch::default()).await.unwrap();
+        use_case.execute(&admin, None, RawCatalogSearch::default()).await.unwrap();
         assert_eq!(last_scope(&catalog), sorted(vec![mine, hers]), "the same user as an organization admin is another scope");
-        use_case.execute(&me, RawCatalogSearch::default()).await.unwrap();
+        use_case.execute(&me, None, RawCatalogSearch::default()).await.unwrap();
         assert_eq!(last_scope(&catalog), sorted(vec![mine]));
     }
 

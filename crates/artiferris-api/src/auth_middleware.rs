@@ -1,14 +1,19 @@
-use axum::extract::{FromRequestParts, OptionalFromRequestParts};
+use axum::extract::{FromRequestParts, MatchedPath, OptionalFromRequestParts, RawPathParams};
 use axum::http::request::Parts;
 use axum::http::StatusCode;
-use axum::RequestPartsExt;
+use axum::response::{IntoResponse, Response};
+use axum::{Json, RequestPartsExt};
 use axum_extra::headers::authorization::Bearer;
 use axum_extra::headers::Authorization;
-use axum_extra::TypedHeader;
+use axum_extra::headers::HeaderMapExt;
 use time::OffsetDateTime;
+use artiferris_application::use_cases::api_token::{authenticate_api_token, API_TOKEN_PREFIX};
+use artiferris_domain::token_scope::TokenGrant;
 use artiferris_domain::user::{TokenIssuerPort, User};
 use uuid::Uuid;
 
+use crate::dto::ErrorResponse;
+use crate::route_access::{self, Reach, RouteAccess, TokenRefusal};
 use crate::state::AppState;
 
 /// Re-read from the database on every request, so a deleted user's token stops working.
@@ -20,47 +25,121 @@ pub struct AuthUser {
     pub is_organization_admin: bool,
     pub organization_id: Uuid,
     pub created_at: OffsetDateTime,
+    /// What the API token may do, `None` for a session. The extractor has already checked it against the route; the
+    /// owner's rights above still decide the rest.
+    pub grant: Option<TokenGrant>,
 }
 
-impl FromRequestParts<AppState> for AuthUser {
-    type Rejection = StatusCode;
-
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        let TypedHeader(Authorization(bearer)) =
-            parts.extract::<TypedHeader<Authorization<Bearer>>>().await.map_err(|_| StatusCode::UNAUTHORIZED)?;
-
-        let verified = state.token_issuer.verify(bearer.token()).map_err(|_| StatusCode::UNAUTHORIZED)?;
-        let user: User = state
-            .users
-            .find_by_id(verified.user_id)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-            .ok_or(StatusCode::UNAUTHORIZED)?;
-
-        if user.has_revoked_tokens_issued_at(verified.issued_at) {
-            return Err(StatusCode::UNAUTHORIZED);
-        }
-
-        Ok(AuthUser {
+impl AuthUser {
+    fn new(user: User, grant: Option<TokenGrant>) -> Self {
+        AuthUser {
             id: user.id,
             username: user.username.as_str().to_string(),
             is_super_admin: user.is_super_admin,
             is_organization_admin: user.is_organization_admin,
             organization_id: user.organization_id,
             created_at: user.created_at,
-        })
+            grant,
+        }
+    }
+
+    /// The repositories an API token is limited to, `None` for a session or an unlimited token.
+    pub fn limited_to(&self) -> Option<&[Uuid]> {
+        self.grant.as_ref().and_then(TokenGrant::repositories)
+    }
+
+    pub fn reaches(&self, repository_id: Uuid) -> bool {
+        self.limited_to().is_none_or(|ids| ids.contains(&repository_id))
+    }
+
+    /// For the part of an otherwise scoped route that only a signed-in person may use.
+    pub fn require_session(&self) -> Result<(), TokenRefusal> {
+        if self.grant.is_some() { Err(TokenRefusal::NeedsSession) } else { Ok(()) }
+    }
+}
+
+#[derive(Debug)]
+pub enum AuthRejection {
+    Status(StatusCode),
+    /// A valid API token that does not open this route.
+    Token(TokenRefusal),
+    /// A repository outside the token's limit, answered like a missing one.
+    OutOfReach,
+}
+
+impl IntoResponse for AuthRejection {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Status(status) => status.into_response(),
+            Self::Token(refusal) => refusal.into_response(),
+            Self::OutOfReach => (StatusCode::NOT_FOUND, Json(ErrorResponse::message("repository not found".to_string()))).into_response(),
+        }
+    }
+}
+
+fn bearer(parts: &Parts) -> Option<Authorization<Bearer>> {
+    parts.headers.typed_get()
+}
+
+async fn authenticate_session(state: &AppState, jwt: &str) -> Result<AuthUser, AuthRejection> {
+    let verified = state.token_issuer.verify(jwt).map_err(|_| AuthRejection::Status(StatusCode::UNAUTHORIZED))?;
+    let user: User = state
+        .users
+        .find_by_id(verified.user_id)
+        .await
+        .map_err(|_| AuthRejection::Status(StatusCode::INTERNAL_SERVER_ERROR))?
+        .ok_or(AuthRejection::Status(StatusCode::UNAUTHORIZED))?;
+    if user.has_revoked_tokens_issued_at(verified.issued_at) {
+        return Err(AuthRejection::Status(StatusCode::UNAUTHORIZED));
+    }
+    Ok(AuthUser::new(user, None))
+}
+
+/// Handlers then apply the owner's rights as they do for a session, so a token reaches the intersection of the two.
+async fn authenticate_token(parts: &mut Parts, state: &AppState, plaintext: &str) -> Result<AuthUser, AuthRejection> {
+    let (token, user) = authenticate_api_token(state.api_tokens.as_ref(), state.users.as_ref(), plaintext)
+        .await
+        .map_err(|_| AuthRejection::Status(StatusCode::INTERNAL_SERVER_ERROR))?
+        .ok_or(AuthRejection::Status(StatusCode::UNAUTHORIZED))?;
+    // Without a matched route nothing says what it needs.
+    let access = parts.extensions.get::<MatchedPath>().map_or(RouteAccess::SessionOnly, |matched| route_access::route_access(&parts.method, matched.as_str()));
+    route_access::check(&token.grant, access).map_err(AuthRejection::Token)?;
+    if token.grant.repositories().is_some() && matches!(access, RouteAccess::Scoped(_, Reach::Repository)) {
+        let params = parts.extract::<RawPathParams>().await.map_err(|_| AuthRejection::OutOfReach)?;
+        let named = params.iter().find(|(name, _)| *name == "id").and_then(|(_, value)| Uuid::parse_str(value).ok());
+        if !named.is_some_and(|id| token.grant.reaches(id)) {
+            return Err(AuthRejection::OutOfReach);
+        }
+    }
+    Ok(AuthUser::new(user, Some(token.grant)))
+}
+
+impl FromRequestParts<AppState> for AuthUser {
+    type Rejection = AuthRejection;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let Some(Authorization(bearer)) = bearer(parts) else { return Err(AuthRejection::Status(StatusCode::UNAUTHORIZED)) };
+        if bearer.token().starts_with(API_TOKEN_PREFIX) {
+            return authenticate_token(parts, state, bearer.token()).await;
+        }
+        authenticate_session(state, bearer.token()).await
     }
 }
 
 /// axum 0.8 no longer falls back to a blanket impl for `Option<T>` extractors, so this opts in: any rejection (no
-/// header, malformed, expired or invalid token) becomes `None`, and a read-only handler taking `Option<AuthUser>`
+/// header, malformed, expired or invalid session) becomes `None`, and a read-only handler taking `Option<AuthUser>`
 /// treats them all like an anonymous caller.
+///
+/// An API token is the exception: whatever is wrong with it is said. Read as anonymous, a token without the scope would
+/// find private repositories missing, and one limited to other repositories would still be shown the public ones.
 impl OptionalFromRequestParts<AppState> for AuthUser {
-    type Rejection = StatusCode;
+    type Rejection = AuthRejection;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Option<Self>, Self::Rejection> {
+        let is_api_token = bearer(parts).is_some_and(|Authorization(bearer)| bearer.token().starts_with(API_TOKEN_PREFIX));
         match <Self as FromRequestParts<AppState>>::from_request_parts(parts, state).await {
             Ok(user) => Ok(Some(user)),
+            Err(rejection) if is_api_token => Err(rejection),
             Err(_) => Ok(None),
         }
     }

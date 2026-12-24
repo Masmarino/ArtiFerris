@@ -11,6 +11,7 @@ import { SessionToken } from '../../auth/application/session-token'
 import { PageTitleService } from '../../shell/page-title.service'
 import { SessionSettings } from '../session-settings/session-settings'
 import { ApiTokensList } from '../../tokens/api-tokens-list/api-tokens-list'
+import { repositoryProviders } from '../../repositories/infrastructure/repository.providers'
 import { apiTokenProviders } from '../../tokens/infrastructure/api-token.providers'
 import { MfaSettings } from '@masmarino/gabarit/mfa-settings'
 import { PasskeySettings } from '@masmarino/gabarit/passkey-settings'
@@ -31,6 +32,7 @@ describe('AccountPage', () => {
         provideHttpClientTesting(),
         provideRouter([{ path: 'account', component: AccountPage }]),
         ...apiTokenProviders,
+        ...repositoryProviders,
         ...meProviders,
         ...authProviders,
         { provide: SessionRevocationService, useValue: { signOutAndRedirect } },

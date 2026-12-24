@@ -4,6 +4,7 @@ use time::OffsetDateTime;
 use artiferris_domain::api_token::ApiTokenRepositoryPort;
 use artiferris_domain::docker_registry::{DockerGrantedScope, DockerScopeRequest, DockerTokenIssuerPort};
 use artiferris_domain::package_repository::{PackageRepositoryQueryPort, PackageRepositorySummary};
+use artiferris_domain::token_scope::{TokenGrant, TokenScope};
 use artiferris_domain::permission::{PermissionQueryPort, Role, organization_admin_bypass_role};
 use artiferris_domain::user::{User, UserRepositoryPort};
 use uuid::Uuid;
@@ -49,35 +50,35 @@ impl IssueDockerAccessTokenUseCase {
 
         let granted_scope = match scope.and_then(DockerScopeRequest::parse) {
             None => None,
-            Some(requested) => Some(self.authorize_scope(organization_id, &user, requested).await?),
+            Some(requested) => Some(self.authorize_scope(organization_id, &user, &token.grant, requested).await?),
         };
 
         Ok(self.token_issuer.issue_for_api_token(token.id, user.id, user.organization_id, user.is_super_admin, granted_scope)?)
     }
 
-    /// Whether the API token an access token was exchanged for is still there: not revoked, not expired.
-    pub async fn api_token_is_active(&self, user_id: Uuid, api_token_id: Uuid) -> Result<bool, ApplicationError> {
-        Ok(self.api_tokens.list_for_user(user_id).await?.iter().any(|token| token.id == api_token_id && token.is_active()))
+    /// What the API token an access token was exchanged for may do, `None` once it is revoked or expired.
+    pub async fn active_api_token_grant(&self, user_id: Uuid, api_token_id: Uuid) -> Result<Option<TokenGrant>, ApplicationError> {
+        Ok(self.api_tokens.list_for_user(user_id).await?.into_iter().find(|token| token.id == api_token_id && token.is_active()).map(|token| token.grant))
     }
 
     /// A docker client requests the full `u/{username}/{repo}/{image}` scope. It is detected from the scope itself and
     /// authorized against the personal org, not the Host-resolved one.
-    async fn authorize_scope(&self, organization_id: Uuid, user: &User, requested: DockerScopeRequest) -> Result<DockerGrantedScope, ApplicationError> {
+    async fn authorize_scope(&self, organization_id: Uuid, user: &User, grant: &TokenGrant, requested: DockerScopeRequest) -> Result<DockerGrantedScope, ApplicationError> {
         let Some((username, repo_name, bare_name)) = personal_scope_parts(&requested.name) else {
-            return self.authorize(organization_id, user, &requested).await;
+            return self.authorize(organization_id, user, grant, &requested).await;
         };
         let repository = self.resolve_personal_repository.execute(&username, &repo_name).await?;
         let stripped = DockerScopeRequest { resource_type: requested.resource_type, name: bare_name, actions: requested.actions };
-        self.authorize_against(repository, user, &stripped).await
+        self.authorize_against(repository, user, grant, &stripped).await
     }
 
     /// Never errors for an under-authorized request — mirrors real Docker registries by returning a reduced scope instead, without revealing whether a missing repository exists.
-    async fn authorize(&self, organization_id: Uuid, user: &User, requested: &DockerScopeRequest) -> Result<DockerGrantedScope, ApplicationError> {
+    async fn authorize(&self, organization_id: Uuid, user: &User, grant: &TokenGrant, requested: &DockerScopeRequest) -> Result<DockerGrantedScope, ApplicationError> {
         let repository = self.repositories.find_by_org_and_name(organization_id, requested.artiferris_repository_name()).await?;
-        self.authorize_against(repository, user, requested).await
+        self.authorize_against(repository, user, grant, requested).await
     }
 
-    async fn authorize_against(&self, repository: Option<PackageRepositorySummary>, user: &User, requested: &DockerScopeRequest) -> Result<DockerGrantedScope, ApplicationError> {
+    async fn authorize_against(&self, repository: Option<PackageRepositorySummary>, user: &User, grant: &TokenGrant, requested: &DockerScopeRequest) -> Result<DockerGrantedScope, ApplicationError> {
         let (actions, granted_repository_id) = match &repository {
             None => (vec![], None),
             Some(repository) => {
@@ -93,8 +94,17 @@ impl IssueDockerAccessTokenUseCase {
                     None if repository.is_public => Some(Role::Read),
                     None => None,
                 };
-                let actions =
-                    requested.actions.iter().filter(|action| role.is_some_and(|role| role.satisfies(required_role_for_action(action)))).cloned().collect();
+                // A public repository is served without a token, so a limit that leaves it out changes nothing there.
+                let role = role.filter(|_| grant.reaches(repository.id));
+                let actions = requested
+                    .actions
+                    .iter()
+                    .filter(|action| {
+                        let (needed_role, needed_scope) = required_for_action(action);
+                        role.is_some_and(|role| role.satisfies(needed_role)) && grant.allows(needed_scope)
+                    })
+                    .cloned()
+                    .collect();
                 (actions, Some(repository.id))
             }
         };
@@ -104,8 +114,8 @@ impl IssueDockerAccessTokenUseCase {
 }
 
 /// Unrecognized actions fail closed to write access rather than silently granting them.
-fn required_role_for_action(action: &str) -> Role {
-    if action == "pull" { Role::Read } else { Role::Write }
+fn required_for_action(action: &str) -> (Role, TokenScope) {
+    if action == "pull" { (Role::Read, TokenScope::PACKAGES_READ) } else { (Role::Write, TokenScope::PACKAGES_WRITE) }
 }
 
 /// Splits `u/{username}/{repo}/{image...}` into username, repo name and the bare `{repo}/{image...}` name. `None` for
@@ -253,6 +263,7 @@ mod tests {
             last_used_at: None,
             revoked_at: None,
             expires_at: None,
+            grant: TokenGrant::packages(),
         }
     }
 

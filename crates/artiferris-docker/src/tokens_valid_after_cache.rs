@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use artiferris_domain::error::DomainError;
+use artiferris_domain::token_scope::TokenGrant;
 use artiferris_domain::user::UserRepositoryPort;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -23,12 +24,14 @@ const PRUNE_THRESHOLD: usize = 10_000;
 /// A user's `tokens_valid_after` as last read, and when it was read.
 type CachedValidAfter = (OffsetDateTime, Instant);
 
+type CachedGrant = (Option<Arc<TokenGrant>>, Instant);
+
 #[derive(Clone)]
 pub struct TokensValidAfterCache {
     ttl: Duration,
     entries: Arc<Mutex<HashMap<Uuid, CachedValidAfter>>>,
-    /// API token id to whether it was still active when last read.
-    api_tokens: Arc<Mutex<HashMap<Uuid, (bool, Instant)>>>,
+    /// API token id to what it may do, `None` if it was no longer active when last read.
+    api_tokens: Arc<Mutex<HashMap<Uuid, CachedGrant>>>,
 }
 
 impl TokensValidAfterCache {
@@ -36,19 +39,20 @@ impl TokensValidAfterCache {
         Self { ttl, entries: Arc::new(Mutex::new(HashMap::new())), api_tokens: Arc::new(Mutex::new(HashMap::new())) }
     }
 
-    /// Whether the API token behind an access token is still active. `load` only runs on a miss or a stale entry.
-    pub async fn is_api_token_active<E>(&self, api_token_id: Uuid, load: impl Future<Output = Result<bool, E>>) -> Result<bool, E> {
-        let cached = self.api_tokens.lock().unwrap_or_else(|p| p.into_inner()).get(&api_token_id).copied();
-        if let Some((active, _)) = cached.filter(|(_, cached_at)| cached_at.elapsed() < self.ttl) {
-            return Ok(active);
+    /// What the API token behind an access token may do, `None` once it is no longer active. `load` only runs on a miss
+    /// or a stale entry; a grant never changes after the token is made, so only the revocation can lag.
+    pub async fn api_token_grant<E>(&self, api_token_id: Uuid, load: impl Future<Output = Result<Option<TokenGrant>, E>>) -> Result<Option<Arc<TokenGrant>>, E> {
+        let cached = self.api_tokens.lock().unwrap_or_else(|p| p.into_inner()).get(&api_token_id).cloned();
+        if let Some((grant, _)) = cached.filter(|(_, cached_at)| cached_at.elapsed() < self.ttl) {
+            return Ok(grant);
         }
-        let active = load.await?;
+        let grant = load.await?.map(Arc::new);
         let mut api_tokens = self.api_tokens.lock().unwrap_or_else(|p| p.into_inner());
         if api_tokens.len() >= PRUNE_THRESHOLD {
             api_tokens.retain(|_, (_, cached_at)| cached_at.elapsed() < self.ttl);
         }
-        api_tokens.insert(api_token_id, (active, Instant::now()));
-        Ok(active)
+        api_tokens.insert(api_token_id, (grant.clone(), Instant::now()));
+        Ok(grant)
     }
 
     /// `true` if `issued_at` is at or after the user's current `tokens_valid_after`, refreshing from `users` on a miss
@@ -255,11 +259,11 @@ mod tests {
         let loads = std::sync::atomic::AtomicUsize::new(0);
         let load = || async {
             loads.fetch_add(1, Ordering::SeqCst);
-            Ok::<_, DomainError>(true)
+            Ok::<_, DomainError>(Some(TokenGrant::packages()))
         };
 
         for _ in 0..5 {
-            assert!(cache.is_api_token_active(token_id, load()).await.unwrap());
+            assert!(cache.api_token_grant(token_id, load()).await.unwrap().is_some());
         }
 
         assert_eq!(loads.load(Ordering::SeqCst), 1);
@@ -270,12 +274,12 @@ mod tests {
         let cache = TokensValidAfterCache::new(Duration::from_millis(50));
         let token_id = Uuid::new_v4();
 
-        assert!(cache.is_api_token_active(token_id, async { Ok::<_, DomainError>(true) }).await.unwrap());
-        assert!(cache.is_api_token_active(token_id, async { Ok::<_, DomainError>(false) }).await.unwrap(), "within the TTL the warm answer stands");
+        assert!(cache.api_token_grant(token_id, async { Ok::<_, DomainError>(Some(TokenGrant::packages())) }).await.unwrap().is_some());
+        assert!(cache.api_token_grant(token_id, async { Ok::<_, DomainError>(None) }).await.unwrap().is_some(), "within the TTL the warm answer stands");
 
         tokio::time::sleep(Duration::from_millis(80)).await;
 
-        assert!(!cache.is_api_token_active(token_id, async { Ok::<_, DomainError>(false) }).await.unwrap());
+        assert!(cache.api_token_grant(token_id, async { Ok::<_, DomainError>(None) }).await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -283,9 +287,9 @@ mod tests {
         let cache = TokensValidAfterCache::new(Duration::from_secs(30));
         let token_id = Uuid::new_v4();
 
-        assert!(cache.is_api_token_active(token_id, async { Err::<bool, _>(DomainError::Infrastructure("down".to_string())) }).await.is_err());
+        assert!(cache.api_token_grant(token_id, async { Err::<Option<TokenGrant>, _>(DomainError::Infrastructure("down".to_string())) }).await.is_err());
 
-        assert!(cache.is_api_token_active(token_id, async { Ok::<_, DomainError>(true) }).await.unwrap());
+        assert!(cache.api_token_grant(token_id, async { Ok::<_, DomainError>(Some(TokenGrant::packages())) }).await.unwrap().is_some());
     }
 
     /// `iat` has whole seconds: a token minted in the same second as the bump must not be rejected on sub-second

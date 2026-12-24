@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::RequestPartsExt;
 use axum::extract::{FromRequestParts, OptionalFromRequestParts, Path};
@@ -7,10 +9,11 @@ use axum::response::{IntoResponse, Response};
 use axum_extra::TypedHeader;
 use axum_extra::headers::{Authorization, HeaderMapExt, authorization::Bearer};
 use artiferris_domain::docker_registry::DockerGrantedScope;
+use artiferris_domain::token_scope::{TokenGrant, TokenScope};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::errors::www_authenticate_challenge;
+use crate::errors::{docker_error, www_authenticate_challenge};
 use crate::state::DockerState;
 
 #[derive(Clone)]
@@ -20,6 +23,8 @@ pub struct DockerAuthUser {
     pub organization_id: Uuid,
     pub is_super_admin: bool,
     pub granted_scope: Option<DockerGrantedScope>,
+    /// What the API token behind the access token may do, for the routes `granted_scope` does not cover.
+    pub grant: Arc<TokenGrant>,
 }
 
 /// `None` for a route without `:repository`/`*rest` params (e.g. `/_catalog`): the unscoped challenge, like `GET /v2/`.
@@ -69,16 +74,20 @@ impl FromRequestParts<DockerState> for DockerAuthUser {
             return Err(unauthorized(state, &host, scope.as_deref()));
         }
 
-        // Revoking the API token this one came from ends it too, with the same cache lifetime.
-        if let Some(api_token_id) = claims.api_token_id {
-            let source_active = state
+        // Revoking the API token this one came from ends it too, with the same cache lifetime. One that
+        // names no API token was issued by an older version, minutes ago at most.
+        let grant = match claims.api_token_id {
+            None => Arc::new(TokenGrant::Legacy),
+            Some(api_token_id) => state
                 .tokens_valid_after_cache
-                .is_api_token_active(api_token_id, state.issue_access_token.api_token_is_active(claims.user_id, api_token_id))
+                .api_token_grant(api_token_id, state.issue_access_token.active_api_token_grant(claims.user_id, api_token_id))
                 .await
-                .map_err(|_| unauthorized(state, &host, scope.as_deref()))?;
-            if !source_active {
-                return Err(unauthorized(state, &host, scope.as_deref()));
-            }
+                .ok()
+                .flatten()
+                .ok_or_else(|| unauthorized(state, &host, scope.as_deref()))?,
+        };
+        if !grant.allows(TokenScope::PACKAGES_READ) {
+            return Err(docker_error(StatusCode::FORBIDDEN, "DENIED", "this token lacks the scope packages:read").into_response());
         }
 
         Ok(DockerAuthUser {
@@ -86,6 +95,7 @@ impl FromRequestParts<DockerState> for DockerAuthUser {
             organization_id: claims.organization_id,
             is_super_admin: claims.is_super_admin,
             granted_scope: claims.granted_scope,
+            grant,
         })
     }
 }

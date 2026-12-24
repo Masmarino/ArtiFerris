@@ -6,6 +6,7 @@ use artiferris_domain::package_repository::{PackageRepositorySummary, Repository
 #[cfg(test)]
 use artiferris_domain::package_repository::RepositoryType;
 use artiferris_domain::permission::{Role, organization_admin_bypass_role};
+use artiferris_domain::token_scope::TokenScope;
 use uuid::Uuid;
 
 use crate::auth::NpmAuthUser;
@@ -168,6 +169,14 @@ pub async fn require_repository_role(
     repository_organization_id: Uuid,
     minimum_role: Role,
 ) -> Result<(), StatusCode> {
+    // The API token's own limits come first: they hold for a super-admin's token too.
+    if !user.grant.reaches(repository_id) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let needed = if Role::Read.satisfies(minimum_role) { TokenScope::PACKAGES_READ } else { TokenScope::PACKAGES_WRITE };
+    if !user.grant.allows(needed) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     if user.is_super_admin {
         return Ok(());
     }
@@ -186,7 +195,7 @@ mod tests {
     use super::*;
 
     fn user(is_super_admin: bool, organization_id: Uuid) -> NpmAuthUser {
-        NpmAuthUser { id: Uuid::new_v4(), is_super_admin, is_organization_admin: false, organization_id }
+        NpmAuthUser { id: Uuid::new_v4(), is_super_admin, is_organization_admin: false, organization_id, grant: artiferris_domain::token_scope::TokenGrant::packages() }
     }
 
     fn repo(organization_id: Uuid, format: RepositoryFormat, repo_type: RepositoryType) -> PackageRepositorySummary {

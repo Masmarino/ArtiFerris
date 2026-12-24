@@ -354,8 +354,8 @@ async fn an_organization_admin_cannot_revoke_the_tokens_of_a_super_admin_in_thei
     let (_, org_admin_token) = new_org_admin(&state, public_org(), "org-admin").await;
     let (super_admin_id, _) = new_super_admin(&state, public_org(), "root").await;
     let (member_id, _) = new_user(&state, public_org(), "member").await;
-    let (operators_token_id, _) = state.create_api_token.execute(super_admin_id, "publishing").await.unwrap();
-    let (members_token_id, _) = state.create_api_token.execute(member_id, "ci").await.unwrap();
+    let (operators_token_id, _) = state.create_api_token.execute(super_admin_id, "publishing", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
+    let (members_token_id, _) = state.create_api_token.execute(member_id, "ci", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
     let app = build_router(state.clone());
 
     let (status, _) = send(&app, "DELETE", &format!("/api/admin/tokens/{operators_token_id}"), &org_admin_token, None).await;
@@ -371,7 +371,7 @@ async fn a_super_admin_can_still_revoke_any_token(pool: sqlx::PgPool) {
     let state = AppState::build(pool, &test_config());
     let (_, root_token) = new_super_admin(&state, public_org(), "root").await;
     let (other_super_admin, _) = new_super_admin(&state, public_org(), "root-two").await;
-    let (token_id, _) = state.create_api_token.execute(other_super_admin, "ci").await.unwrap();
+    let (token_id, _) = state.create_api_token.execute(other_super_admin, "ci", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
     let app = build_router(state.clone());
 
     let (status, _) = send(&app, "DELETE", &format!("/api/admin/tokens/{token_id}"), &root_token, None).await;
@@ -385,7 +385,7 @@ async fn the_admin_token_list_is_paged_and_capped(pool: sqlx::PgPool) {
     let state = AppState::build(pool, &test_config());
     let (root_id, root_token) = new_super_admin(&state, public_org(), "root").await;
     for label in ["a", "b", "c"] {
-        state.create_api_token.execute(root_id, label).await.unwrap();
+        state.create_api_token.execute(root_id, label, artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
     }
     let app = build_router(state);
 
@@ -410,8 +410,8 @@ async fn an_organization_admins_token_list_never_reaches_another_organization(po
     let (_, acme_admin_token) = new_org_admin(&state, acme, "acme-admin").await;
     let (acme_member, _) = new_user(&state, acme, "acme-member").await;
     let (public_member, _) = new_user(&state, public_org(), "public-member").await;
-    state.create_api_token.execute(acme_member, "acme ci").await.unwrap();
-    state.create_api_token.execute(public_member, "public ci").await.unwrap();
+    state.create_api_token.execute(acme_member, "acme ci", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
+    state.create_api_token.execute(public_member, "public ci", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
     let app = build_router(state);
 
     let (_, listed) = send(&app, "GET", &format!("/api/admin/tokens?organization_id={public_org}", public_org = public_org()), &acme_admin_token, None).await;

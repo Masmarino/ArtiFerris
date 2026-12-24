@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT t.id, t.user_id, t.token_hash, t.label, t.created_at, t.last_used_at, t.revoked_at, t.expires_at,\n                      u.username AS owner_username, u.organization_id AS owner_organization_id, u.is_super_admin AS owner_is_super_admin\n               FROM api_tokens t JOIN users u ON u.id = t.user_id\n               WHERE t.id = $1",
+  "query": "SELECT t.id, t.user_id, t.token_hash, t.label, t.created_at, t.last_used_at, t.revoked_at, t.expires_at, t.scopes, t.repository_ids,\n                      u.username AS owner_username, u.organization_id AS owner_organization_id, u.is_super_admin AS owner_is_super_admin\n               FROM api_tokens t JOIN users u ON u.id = t.user_id\n               WHERE $1::uuid IS NULL OR u.organization_id = $1\n               ORDER BY t.created_at DESC, t.id DESC\n               LIMIT $2 OFFSET $3",
   "describe": {
     "columns": [
       {
@@ -93,6 +93,28 @@
       },
       {
         "ordinal": 8,
+        "name": "scopes",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "api_tokens",
+            "name": "scopes"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "repository_ids",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "api_tokens",
+            "name": "repository_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "owner_username",
         "type_info": "Text",
         "origin": {
@@ -103,7 +125,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "owner_organization_id",
         "type_info": "Uuid",
         "origin": {
@@ -114,7 +136,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 12,
         "name": "owner_is_super_admin",
         "type_info": "Bool",
         "origin": {
@@ -127,7 +149,9 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Int8",
+        "Int8"
       ]
     },
     "nullable": [
@@ -139,10 +163,12 @@
       true,
       true,
       true,
+      true,
+      true,
       false,
       false,
       false
     ]
   },
-  "hash": "960c6d83f3f994c1096460843d76336eba0f918e9b5a9b1c2a1b34860b7301a6"
+  "hash": "beecaa1fb7f864e5d49f23f13ea919a09d060b4b20c505644e36e89ece3fafd0"
 }

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use time::OffsetDateTime;
 use artiferris_domain::api_token::ApiTokenWithOwner;
 use artiferris_domain::audit::SecurityAuditRecord;
+use artiferris_domain::token_scope::TokenGrant;
 use uuid::Uuid;
 
 use crate::error::ApplicationError;
@@ -21,6 +22,7 @@ pub struct AdminApiTokenEntry {
     pub created_at: OffsetDateTime,
     pub last_used_at: Option<OffsetDateTime>,
     pub revoked_at: Option<OffsetDateTime>,
+    pub grant: TokenGrant,
 }
 
 impl From<ApiTokenWithOwner> for AdminApiTokenEntry {
@@ -36,6 +38,7 @@ impl From<ApiTokenWithOwner> for AdminApiTokenEntry {
             created_at: token.created_at,
             last_used_at: token.last_used_at,
             revoked_at: token.revoked_at,
+            grant: token.grant,
         }
     }
 }
@@ -133,6 +136,7 @@ mod tests {
                 last_used_at: None,
                 revoked_at: None,
                 expires_at: None,
+                grant: TokenGrant::packages(),
             },
             owner_username: username.to_string(),
             owner_organization_id: organization_id,

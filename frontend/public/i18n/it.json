@@ -97,7 +97,8 @@
       "password_reset_link_invalid": "Questo link di reimpostazione non è valido, è già stato usato o è scaduto.",
       "own_password_reset": "Usa Il mio account per cambiare la tua password.",
       "account_not_activated": "Questo account non è ancora attivato: invia di nuovo l'invito.",
-      "password_managed_by_identity_provider": "Questa organizzazione accede tramite il suo provider di identità, che ne gestisce le password."
+      "password_managed_by_identity_provider": "Questa organizzazione accede tramite il suo provider di identità, che ne gestisce le password.",
+      "unknown_token_repository": "Uno dei repository scelti non esiste più o non ti è più accessibile."
     }
   },
   "catalog": {
@@ -379,7 +380,7 @@
   "tokens": {
     "create": {
       "heading": "Nuovo token",
-      "description": "Un token autentica npm publish e npm install dal tuo .npmrc. Dagli il nome della macchina o dello strumento che lo usa.",
+      "description": "Un token sostituisce la tua sessione in un programma: npm, Docker, uno script, una CI o un agente. Fa solo ciò che i suoi ambiti consentono, nei limiti dei tuoi diritti.",
       "name": "Nome del token",
       "namePlaceholder": "es. ci-npm-publish",
       "password": "Password (facoltativa)",
@@ -412,7 +413,7 @@
     },
     "empty": {
       "heading": "Nessun token",
-      "message": "Generane uno per pubblicare o installare pacchetti npm da uno script, una CI o un altro strumento."
+      "message": "Generane uno per npm, Docker, uno script, una CI o un altro strumento."
     },
     "errors": {
       "tooMany": "Troppi tentativi, riprova più tardi.",
@@ -425,12 +426,58 @@
       "heading": "Revoca il token",
       "confirm": "Revoca",
       "label": "Revoca il token {{ label }}",
-      "message": "Gli strumenti e gli script che usano «{{ label }}» non potranno più pubblicare né installare pacchetti. Un token revocato non può essere riattivato.",
+      "message": "Gli strumenti e gli script che usano «{{ label }}» perderanno subito l'accesso. Un token revocato non può essere riattivato.",
       "done": "Token revocato."
     },
     "table": {
       "caption": "Token API",
       "createdAt": "Creato il"
+    },
+    "scopes": {
+      "title": "Ambiti",
+      "description": "Scegli cosa può fare il token in ogni area. La scrittura comprende la lettura.",
+      "noneChosen": "Scegli almeno un ambito.",
+      "none": "Nessuno",
+      "read": "Lettura",
+      "write": "Scrittura",
+      "readOn": "{{ area }}: lettura",
+      "readWriteOn": "{{ area }}: lettura e scrittura",
+      "legacy": "npm e Docker",
+      "limitedTo": "Limitato a: {{ names }}",
+      "deletedRepository": "repository eliminato",
+      "areas": {
+        "packages": {
+          "name": "Pacchetti",
+          "hint": "Pubblicare, installare ed eliminare pacchetti npm e immagini Docker."
+        },
+        "repositories": {
+          "name": "Repository",
+          "hint": "Creare e configurare i repository, i loro permessi e i loro gruppi."
+        },
+        "scans": {
+          "name": "Analisi",
+          "hint": "Vulnerabilità dei pacchetti e delle immagini, e avvio delle analisi."
+        },
+        "organizations": {
+          "name": "Organizzazioni",
+          "hint": "Organizzazioni, membri e utenti."
+        },
+        "admin": {
+          "name": "Amministrazione",
+          "hint": "Impostazioni dell'istanza, metriche e registro di audit."
+        }
+      }
+    },
+    "reach": {
+      "title": "Repository accessibili",
+      "all": "Tutti i miei repository",
+      "selected": "Alcuni repository",
+      "hint": "Il token non vedrà gli altri repository. Non può coprire né le organizzazioni né l'amministrazione.",
+      "loading": "Caricamento dei repository…",
+      "loadFailed": "Impossibile caricare i repository.",
+      "empty": "Non hai accesso a nessun repository.",
+      "noneChosen": "Scegli almeno un repository.",
+      "tooMany": "Scegli al massimo {{ max }} repository."
     }
   },
   "users": {

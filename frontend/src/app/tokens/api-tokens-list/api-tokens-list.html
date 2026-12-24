@@ -25,17 +25,8 @@
         [hidePasswordLabel]="'common.hidePassword' | transloco"
         [formControl]="newPassword"
       />
-      <gbt-button
-        class="api-tokens-list__submit"
-        type="submit"
-        iconName="key"
-        [text]="'tokens.create.submit' | transloco"
-        [loadingLabel]="'common.loadingLabel' | transloco"
-        [disabled]="!typedLabel().trim()"
-        [loading]="creatingToken()"
-      />
     </div>
-    <p class="api-tokens-list__hint">
+    <p class="api-tokens-list__hint api-tokens-list__lifetime">
       {{
         (lifetimeDays() === longLifetime
           ? 'tokens.create.expiresFull'
@@ -43,9 +34,102 @@
         ) | transloco: { days: lifetimeDays() }
       }}
     </p>
+
+    <fieldset class="api-tokens-list__group">
+      <legend class="api-tokens-list__legend">{{ 'tokens.reach.title' | transloco }}</legend>
+      <gbt-segmented-control
+        class="api-tokens-list__reach"
+        size="sm"
+        [ariaLabel]="'tokens.reach.title' | transloco"
+        [options]="reachOptions()"
+        [value]="reach()"
+        (valueChange)="chooseReach($event)"
+      />
+      @if (reach() === 'selected') {
+        <p class="api-tokens-list__hint">{{ 'tokens.reach.hint' | transloco }}</p>
+        @switch (repositoriesState()) {
+          @case ('loading') {
+            <gbt-skeleton-list
+              [rows]="2"
+              leadingSize="1rem"
+              [loadingLabel]="'tokens.reach.loading' | transloco"
+            />
+          }
+          @case ('failed') {
+            <gbt-alert variant="error" appearance="subtle">
+              {{ 'tokens.reach.loadFailed' | transloco }}
+              <gbt-button
+                alert-actions
+                variant="secondary"
+                size="small"
+                [text]="'tokens.list.retry' | transloco"
+                (clicked)="loadRepositories()"
+              />
+            </gbt-alert>
+          }
+          @default {
+            @if (repositoryOptions().length === 0) {
+              <p class="api-tokens-list__hint">{{ 'tokens.reach.empty' | transloco }}</p>
+            } @else {
+              <div class="api-tokens-list__repositories">
+                <gbt-checkbox-group
+                  hideLegend
+                  columns="auto"
+                  [legend]="'tokens.reach.selected' | transloco"
+                  [options]="repositoryOptions()"
+                  [errorMessage]="tooManyRepositories()"
+                  [(value)]="chosenRepositories"
+                />
+              </div>
+            }
+          }
+        }
+      }
+    </fieldset>
+
+    <fieldset class="api-tokens-list__group">
+      <legend class="api-tokens-list__legend">{{ 'tokens.scopes.title' | transloco }}</legend>
+      <p class="api-tokens-list__hint">{{ 'tokens.scopes.description' | transloco }}</p>
+      <ul class="api-tokens-list__areas">
+        @for (area of areas(); track area) {
+          <li class="api-tokens-list__area" [attr.data-area]="area">
+            <div class="api-tokens-list__area-text">
+              <span class="api-tokens-list__area-name">{{
+                'tokens.scopes.areas.' + area + '.name' | transloco
+              }}</span>
+              <span class="api-tokens-list__hint">{{
+                'tokens.scopes.areas.' + area + '.hint' | transloco
+              }}</span>
+            </div>
+            <gbt-segmented-control
+              size="sm"
+              [ariaLabel]="'tokens.scopes.areas.' + area + '.name' | transloco"
+              [options]="levelOptions()"
+              [value]="choices()[area]"
+              (valueChange)="choose(area, $event)"
+            />
+          </li>
+        }
+      </ul>
+    </fieldset>
+
     @if (createError(); as message) {
       <gbt-alert variant="error" appearance="subtle">{{ message }}</gbt-alert>
     }
+    <div class="api-tokens-list__actions">
+      @if (missing(); as message) {
+        <p class="api-tokens-list__summary">{{ message }}</p>
+      }
+      <gbt-button
+        class="api-tokens-list__submit"
+        type="submit"
+        iconName="key"
+        [text]="'tokens.create.submit' | transloco"
+        [loadingLabel]="'common.loadingLabel' | transloco"
+        [disabled]="!canCreate()"
+        [loading]="creatingToken()"
+      />
+    </div>
   </form>
 </gbt-card>
 
@@ -134,25 +218,28 @@
                     'tokens.created.badge' | transloco
                   }}</gbt-badge>
                 }
-                <span row-meta class="api-tokens-list__meta">
-                  <time
-                    class="api-tokens-list__created"
-                    [attr.datetime]="token.created_at"
-                    [title]="token.created_at | date: 'medium'"
-                    >{{ createdLabel(token) }}</time
-                  >
-                  @if (token.last_used_at; as lastUsed) {
+                <span row-meta class="api-tokens-list__details">
+                  <app-token-scopes [grant]="token" />
+                  <span class="api-tokens-list__meta">
                     <time
-                      class="api-tokens-list__last-used"
-                      [attr.datetime]="lastUsed"
-                      [title]="lastUsed | date: 'medium'"
-                      >{{ lastUsedLabel(lastUsed) }}</time
+                      class="api-tokens-list__created"
+                      [attr.datetime]="token.created_at"
+                      [title]="token.created_at | date: 'medium'"
+                      >{{ createdLabel(token) }}</time
                     >
-                  } @else {
-                    <span class="api-tokens-list__last-used api-tokens-list__last-used--never">{{
-                      'tokens.list.neverUsed' | transloco
-                    }}</span>
-                  }
+                    @if (token.last_used_at; as lastUsed) {
+                      <time
+                        class="api-tokens-list__last-used"
+                        [attr.datetime]="lastUsed"
+                        [title]="lastUsed | date: 'medium'"
+                        >{{ lastUsedLabel(lastUsed) }}</time
+                      >
+                    } @else {
+                      <span class="api-tokens-list__last-used api-tokens-list__last-used--never">{{
+                        'tokens.list.neverUsed' | transloco
+                      }}</span>
+                    }
+                  </span>
                 </span>
                 <gbt-button
                   row-trailing

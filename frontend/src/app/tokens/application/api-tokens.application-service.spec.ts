@@ -18,22 +18,19 @@ describe('ApiTokensApplicationService', () => {
     expect(list).toHaveBeenCalled()
   })
 
-  it('delegates create() to the port with the given label', () => {
+  it('delegates create() to the port', () => {
     const create = vi.fn().mockReturnValue(of({ id: '1', token: 'hgr_secret' }))
     const service = setup({ create })
+    const token = {
+      label: 'laptop',
+      scopes: ['packages:read'],
+      repositoryIds: null,
+      currentPassword: 's3cret!',
+    }
 
-    service.create('laptop')
+    service.create(token)
 
-    expect(create).toHaveBeenCalledWith('laptop', null)
-  })
-
-  it('forwards the password of a long-lived token to the port', () => {
-    const create = vi.fn().mockReturnValue(of({ id: '1', token: 'hgr_secret' }))
-    const service = setup({ create })
-
-    service.create('laptop', 's3cret!')
-
-    expect(create).toHaveBeenCalledWith('laptop', 's3cret!')
+    expect(create).toHaveBeenCalledWith(token)
   })
 
   it('delegates revoke() to the port with the given id', () => {

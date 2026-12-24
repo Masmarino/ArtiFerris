@@ -1,0 +1,23 @@
+:host {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.token-scopes__chip {
+  padding: 0 0.4375rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.625rem;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}
+
+.token-scopes__limit {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}

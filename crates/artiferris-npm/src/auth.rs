@@ -4,8 +4,8 @@ use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum_extra::TypedHeader;
 use axum_extra::headers::{Authorization, authorization::Bearer};
-use time::OffsetDateTime;
-use artiferris_application::use_cases::api_token::hash_api_token;
+use artiferris_application::use_cases::api_token::authenticate_api_token;
+use artiferris_domain::token_scope::{TokenGrant, TokenScope};
 use uuid::Uuid;
 
 use crate::state::NpmState;
@@ -16,10 +16,9 @@ pub struct NpmAuthUser {
     pub is_super_admin: bool,
     pub is_organization_admin: bool,
     pub organization_id: Uuid,
+    /// What the API token may do; the owner's rights apply on top.
+    pub grant: TokenGrant,
 }
-
-/// How stale a token's `last_used_at` may get before a request bothers to write it again.
-const LAST_USED_REFRESH: time::Duration = time::Duration::minutes(1);
 
 impl FromRequestParts<NpmState> for NpmAuthUser {
     type Rejection = StatusCode;
@@ -27,45 +26,28 @@ impl FromRequestParts<NpmState> for NpmAuthUser {
     async fn from_request_parts(parts: &mut Parts, state: &NpmState) -> Result<Self, Self::Rejection> {
         let TypedHeader(Authorization(bearer)) =
             parts.extract::<TypedHeader<Authorization<Bearer>>>().await.map_err(|_| StatusCode::UNAUTHORIZED)?;
-        let hash = hash_api_token(bearer.token());
-        let token = state
-            .api_tokens
-            .find_by_hash(&hash)
+        let (token, user) = authenticate_api_token(state.api_tokens.as_ref(), state.users.as_ref(), bearer.token())
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
             .ok_or(StatusCode::UNAUTHORIZED)?;
-        if !token.is_active() {
-            return Err(StatusCode::UNAUTHORIZED);
+        if !token.grant.allows(TokenScope::PACKAGES_READ) {
+            return Err(StatusCode::FORBIDDEN);
         }
-        let user = state
-            .users
-            .find_by_id(token.user_id)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-            .ok_or(StatusCode::UNAUTHORIZED)?;
-        // A password change bumps tokens_valid_after: an API token created before it must not survive.
-        if token.created_at < user.tokens_valid_after {
-            return Err(StatusCode::UNAUTHORIZED);
-        }
-        // Touch last_used_at only after every validity check passed, at most once a minute, so parallel installs do not
-        // all write one row.
-        let now = OffsetDateTime::now_utc();
-        if token.last_used_at.is_none_or(|last| now - last >= LAST_USED_REFRESH) {
-            let _ = state.api_tokens.touch_last_used_at(token.id, now).await;
-        }
-        Ok(NpmAuthUser { id: user.id, is_super_admin: user.is_super_admin, is_organization_admin: user.is_organization_admin, organization_id: user.organization_id })
+        Ok(NpmAuthUser { id: user.id, is_super_admin: user.is_super_admin, is_organization_admin: user.is_organization_admin, organization_id: user.organization_id, grant: token.grant })
     }
 }
 
 /// axum 0.8 no longer falls back to a blanket impl for `Option<T>` extractors, so this opts in: any rejection (no
 /// header, malformed, revoked token) becomes `None`, and a read-only handler taking `Option<NpmAuthUser>` treats them
-/// all like an anonymous caller.
+/// all like an anonymous caller. A valid token without the scope is told so instead: read as anonymous, a private
+/// package would just look missing.
 impl OptionalFromRequestParts<NpmState> for NpmAuthUser {
     type Rejection = StatusCode;
 
     async fn from_request_parts(parts: &mut Parts, state: &NpmState) -> Result<Option<Self>, Self::Rejection> {
         match <Self as FromRequestParts<NpmState>>::from_request_parts(parts, state).await {
             Ok(user) => Ok(Some(user)),
+            Err(StatusCode::FORBIDDEN) => Err(StatusCode::FORBIDDEN),
             Err(_) => Ok(None),
         }
     }
@@ -74,6 +56,7 @@ impl OptionalFromRequestParts<NpmState> for NpmAuthUser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use artiferris_application::use_cases::api_token::hash_api_token;
     use axum::Router;
     use axum::body::Body;
     use axum::http::Request;

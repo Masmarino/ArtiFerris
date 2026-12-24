@@ -36,6 +36,7 @@ const DYNAMIC_PREFIXES = [
   'admin.audit.details.favicon',
   'repositories.vulnerability.severity.',
   'format.bytes.',
+  'tokens.scopes.areas.',
   // `errors.api.<code>`, one per error code the API can send (checked below).
   'errors.api.',
 ]

@@ -21,6 +21,7 @@ use crate::auth_middleware::AuthUser;
 use crate::authz::{require_organization_admin, require_super_admin};
 use crate::dto::{application_error_response, ErrorResponse};
 use crate::organization_middleware::ResolvedOrganization;
+use crate::routes::api_tokens::{granted_repository_names, TokenGrantResponse};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -360,6 +361,8 @@ struct AdminApiTokenResponse {
     last_used_at: Option<OffsetDateTime>,
     #[serde(with = "artiferris_domain::rfc3339::option")]
     revoked_at: Option<OffsetDateTime>,
+    #[serde(flatten)]
+    grant: TokenGrantResponse,
 }
 
 #[derive(Deserialize)]
@@ -379,10 +382,12 @@ async fn list_all_api_tokens(State(state): State<AppState>, user: AuthUser, Quer
         .execute(organization, params.limit.unwrap_or(MAX_ADMIN_TOKEN_PAGE), params.offset.unwrap_or(0))
         .await
         .map_err(|e| application_error_response("failed to list api tokens", e))?;
+    let names = granted_repository_names(&state, tokens.iter().map(|t| &t.grant)).await?;
     Ok(Json(
         tokens
             .into_iter()
             .map(|t| AdminApiTokenResponse {
+                grant: TokenGrantResponse::new(&t.grant, &names),
                 id: t.id,
                 user_id: t.user_id,
                 username: t.username,
@@ -912,7 +917,7 @@ mod tests {
         state.users.set_organization_admin(org_admin_id, true, None).await.unwrap();
         state.create_repository.execute(acme_id, "acme-repo", RepositoryFormat::Npm, RepositoryType::Hosted, None, None, None, org_admin_id).await.unwrap();
         // No explicit permission grant — relies on artiferris-npm's own org-admin authz bypass.
-        let (_, raw_token) = state.create_api_token.execute(org_admin_id, "ci").await.unwrap();
+        let (_, raw_token) = state.create_api_token.execute(org_admin_id, "ci", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
         let org_admin_token = state.authenticate_user.execute("org-admin", "sup3r-s3cret!").await.unwrap();
         let app = build_router(state);
 
@@ -1427,8 +1432,8 @@ mod tests {
         let admin_id = state.create_user.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "admin", "sup3r-s3cret!", true).await.unwrap();
         let admin_token = state.authenticate_user.execute("admin", "sup3r-s3cret!").await.unwrap();
         let member_id = state.create_user.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "member", "sup3r-s3cret!", false).await.unwrap();
-        state.create_api_token.execute(admin_id, "admin laptop").await.unwrap();
-        state.create_api_token.execute(member_id, "member ci").await.unwrap();
+        state.create_api_token.execute(admin_id, "admin laptop", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
+        state.create_api_token.execute(member_id, "member ci", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
         let app = build_router(state);
 
         let response = app
@@ -1466,7 +1471,7 @@ mod tests {
         state.create_user.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "admin", "sup3r-s3cret!", true).await.unwrap();
         let admin_token = state.authenticate_user.execute("admin", "sup3r-s3cret!").await.unwrap();
         let member_id = state.create_user.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "member", "sup3r-s3cret!", false).await.unwrap();
-        let (token_id, _) = state.create_api_token.execute(member_id, "member laptop").await.unwrap();
+        let (token_id, _) = state.create_api_token.execute(member_id, "member laptop", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
         let app = build_router(state);
 
         let response = app
@@ -1499,7 +1504,7 @@ mod tests {
         let owner_id = state.create_user.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "owner", "sup3r-s3cret!", false).await.unwrap();
         state.create_user.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "regular", "sup3r-s3cret!", false).await.unwrap();
         let regular_token = state.authenticate_user.execute("regular", "sup3r-s3cret!").await.unwrap();
-        let (token_id, _) = state.create_api_token.execute(owner_id, "owner laptop").await.unwrap();
+        let (token_id, _) = state.create_api_token.execute(owner_id, "owner laptop", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
         let app = build_router(state);
 
         let response = app
@@ -1526,8 +1531,8 @@ mod tests {
         state.users.set_organization_admin(org_admin_id, true, None).await.unwrap();
         let acme_member_id = state.create_user.execute(acme_id, "acme-member", "sup3r-s3cret!", false).await.unwrap();
         let other_member_id = state.create_user.execute(other_id, "other-member", "sup3r-s3cret!", false).await.unwrap();
-        state.create_api_token.execute(acme_member_id, "acme laptop").await.unwrap();
-        state.create_api_token.execute(other_member_id, "other laptop").await.unwrap();
+        state.create_api_token.execute(acme_member_id, "acme laptop", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
+        state.create_api_token.execute(other_member_id, "other laptop", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
         let org_admin_token = state.authenticate_user.execute("org-admin", "sup3r-s3cret!").await.unwrap();
         let app = build_router(state);
 
@@ -1549,7 +1554,7 @@ mod tests {
         let state = AppState::build(pool, &test_config());
         let acme_id = state.create_organization.execute("acme", "Acme Corp").await.unwrap();
         let acme_member_id = state.create_user.execute(acme_id, "acme-member", "sup3r-s3cret!", false).await.unwrap();
-        state.create_api_token.execute(acme_member_id, "acme laptop").await.unwrap();
+        state.create_api_token.execute(acme_member_id, "acme laptop", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
         state.create_user.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "admin", "sup3r-s3cret!", true).await.unwrap();
         let token = state.authenticate_user.execute("admin", "sup3r-s3cret!").await.unwrap();
         let app = build_router(state);
@@ -1580,7 +1585,7 @@ mod tests {
         let org_admin_id = state.create_user.execute(acme_id, "org-admin", "sup3r-s3cret!", false).await.unwrap();
         state.users.set_organization_admin(org_admin_id, true, None).await.unwrap();
         let acme_member_id = state.create_user.execute(acme_id, "acme-member", "sup3r-s3cret!", false).await.unwrap();
-        let (token_id, _) = state.create_api_token.execute(acme_member_id, "acme laptop").await.unwrap();
+        let (token_id, _) = state.create_api_token.execute(acme_member_id, "acme laptop", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
         let org_admin_token = state.authenticate_user.execute("org-admin", "sup3r-s3cret!").await.unwrap();
         let app = build_router(state);
 
@@ -1607,7 +1612,7 @@ mod tests {
         let org_admin_id = state.create_user.execute(acme_id, "org-admin", "sup3r-s3cret!", false).await.unwrap();
         state.users.set_organization_admin(org_admin_id, true, None).await.unwrap();
         let other_member_id = state.create_user.execute(other_id, "other-member", "sup3r-s3cret!", false).await.unwrap();
-        let (token_id, _) = state.create_api_token.execute(other_member_id, "other laptop").await.unwrap();
+        let (token_id, _) = state.create_api_token.execute(other_member_id, "other laptop", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
         let org_admin_token = state.authenticate_user.execute("org-admin", "sup3r-s3cret!").await.unwrap();
         let app = build_router(state);
 
@@ -1631,7 +1636,7 @@ mod tests {
         let state = AppState::build(pool, &test_config());
         let acme_id = state.create_organization.execute("acme", "Acme Corp").await.unwrap();
         let member_id = state.create_user.execute(acme_id, "member", "sup3r-s3cret!", false).await.unwrap();
-        let (token_id, _) = state.create_api_token.execute(member_id, "member laptop").await.unwrap();
+        let (token_id, _) = state.create_api_token.execute(member_id, "member laptop", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
         let member_token = state.authenticate_user.execute("member", "sup3r-s3cret!").await.unwrap();
         let app = build_router(state);
 

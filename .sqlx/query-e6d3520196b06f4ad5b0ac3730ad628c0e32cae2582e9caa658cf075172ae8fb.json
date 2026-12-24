@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, user_id, token_hash, label, created_at, last_used_at, revoked_at, expires_at FROM api_tokens WHERE token_hash = $1",
+  "query": "SELECT id, user_id, token_hash, label, created_at, last_used_at, revoked_at, expires_at, scopes, repository_ids FROM api_tokens WHERE user_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC",
   "describe": {
     "columns": [
       {
@@ -90,11 +90,33 @@
             "name": "expires_at"
           }
         }
+      },
+      {
+        "ordinal": 8,
+        "name": "scopes",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "api_tokens",
+            "name": "scopes"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "repository_ids",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "api_tokens",
+            "name": "repository_ids"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -105,8 +127,10 @@
       false,
       true,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "c42b3df58c885bf2266f95106460f3e1f6f3bd2a5437e3dcf0a3cd8d4a6d65ab"
+  "hash": "e6d3520196b06f4ad5b0ac3730ad628c0e32cae2582e9caa658cf075172ae8fb"
 }

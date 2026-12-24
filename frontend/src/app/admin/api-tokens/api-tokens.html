@@ -29,7 +29,10 @@
           @for (token of activeTokens(); track token.id) {
             <tr>
               <td>{{ token.username }}</td>
-              <td>{{ token.label }}</td>
+              <td>
+                {{ token.label }}
+                <app-token-scopes [grant]="token" />
+              </td>
               <td>{{ token.created_at | date: 'short' }}</td>
               <td>
                 {{
@@ -70,7 +73,10 @@
           @for (token of revokedTokens(); track token.id) {
             <tr>
               <td>{{ token.username }}</td>
-              <td>{{ token.label }}</td>
+              <td>
+                {{ token.label }}
+                <app-token-scopes [grant]="token" />
+              </td>
               <td>{{ token.created_at | date: 'short' }}</td>
               <td>{{ token.revoked_at | date: 'short' }}</td>
             </tr>

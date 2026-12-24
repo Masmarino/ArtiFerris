@@ -55,7 +55,7 @@ pub struct OwnerRef {
     pub slug: String,
 }
 
-/// Which repositories a search looks into. Public content is always included, whatever the scope.
+/// Which repositories a search looks into. Public content is always included, except with `Only`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CatalogScope {
     /// What anyone may see: public hosted repositories.
@@ -64,6 +64,8 @@ pub enum CatalogScope {
     Repositories(Vec<Uuid>),
     /// Every hosted and proxy repository, for a caller who may read them all.
     AllRepositories,
+    /// Exactly these ones, for an API token limited to them. The caller has checked they are readable.
+    Only(Vec<Uuid>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

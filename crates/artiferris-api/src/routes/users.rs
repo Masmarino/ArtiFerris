@@ -10,6 +10,7 @@ use crate::auth_middleware::AuthUser;
 use crate::authz::{require_organization_admin, require_super_admin};
 use crate::dto::{application_error_response, ErrorResponse, InvitationMailResponse, PasswordResetMailResponse};
 use crate::organization_middleware::ResolvedOrganization;
+use crate::route_access::TokenRefusal;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -120,6 +121,9 @@ async fn create_user(
     Json(body): Json<CreateUserRequest>,
 ) -> Result<(StatusCode, Json<InvitedUserResponse>), (StatusCode, Json<ErrorResponse>)> {
     require_super_admin(&user).map_err(|status| (status, Json(ErrorResponse::message("forbidden".to_string()))))?;
+    if body.is_super_admin || body.is_organization_admin {
+        user.require_session().map_err(TokenRefusal::into_error)?;
+    }
     let delivery = state
         .invite_user
         .execute(resolved_org.0.id, body.is_organization_admin, &body.email, body.is_super_admin, user.id)

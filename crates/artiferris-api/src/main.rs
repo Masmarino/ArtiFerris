@@ -7,6 +7,7 @@ mod install_location;
 mod organization_middleware;
 mod response_policy;
 mod seo;
+mod route_access;
 mod routes;
 mod serve;
 mod state;
@@ -1018,7 +1019,7 @@ mod tests {
         let state = AppState::build(pool, &config);
         let admin_id = state.create_user.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "admin", "sup3r-s3cret!", true).await.unwrap();
         state.create_repository.execute(Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap(), "docker-verify-regression", RepositoryFormat::Docker, RepositoryType::Hosted, None, None, None, admin_id).await.unwrap();
-        let (_token_id, plaintext_token) = state.create_api_token.execute(admin_id, "docker-test").await.unwrap();
+        let (_token_id, plaintext_token) = state.create_api_token.execute(admin_id, "docker-test", artiferris_domain::token_scope::TokenGrant::packages()).await.unwrap();
         let app = build_router(state);
 
         let mut basic_auth_headers = axum::http::HeaderMap::new();

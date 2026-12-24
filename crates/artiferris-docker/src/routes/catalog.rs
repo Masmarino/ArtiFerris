@@ -14,7 +14,7 @@ pub fn router() -> Router<DockerState> {
 }
 
 async fn list_catalog(State(state): State<DockerState>, resolved_org: ResolvedOrganization, user: DockerAuthUser) -> Response {
-    match state.list_registry_catalog.execute(resolved_org.0.id, user.user_id, user.is_super_admin).await {
+    match state.list_registry_catalog.execute(resolved_org.0.id, user.user_id, user.is_super_admin, &user.grant).await {
         Ok(names) => Json(json!({ "repositories": names })).into_response(),
         Err(e) => docker_error_response(e).into_response(),
     }

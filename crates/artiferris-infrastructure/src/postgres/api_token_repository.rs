@@ -3,6 +3,7 @@ use time::OffsetDateTime;
 use artiferris_domain::api_token::{ApiToken, ApiTokenRepositoryPort, ApiTokenWithOwner};
 use artiferris_domain::audit::SecurityAuditRecord;
 use artiferris_domain::error::DomainError;
+use artiferris_domain::token_scope::TokenGrant;
 use crate::error_ext::InfraErr;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -26,6 +27,8 @@ struct TokenRow {
     last_used_at: Option<OffsetDateTime>,
     revoked_at: Option<OffsetDateTime>,
     expires_at: Option<OffsetDateTime>,
+    scopes: Option<Vec<String>>,
+    repository_ids: Option<Vec<Uuid>>,
 }
 
 impl From<TokenRow> for ApiToken {
@@ -39,6 +42,7 @@ impl From<TokenRow> for ApiToken {
             last_used_at: row.last_used_at,
             revoked_at: row.revoked_at,
             expires_at: row.expires_at,
+            grant: TokenGrant::from_stored(row.scopes, row.repository_ids),
         }
     }
 }
@@ -52,6 +56,8 @@ struct TokenWithOwnerRow {
     last_used_at: Option<OffsetDateTime>,
     revoked_at: Option<OffsetDateTime>,
     expires_at: Option<OffsetDateTime>,
+    scopes: Option<Vec<String>>,
+    repository_ids: Option<Vec<Uuid>>,
     owner_username: String,
     owner_organization_id: Uuid,
     owner_is_super_admin: bool,
@@ -60,7 +66,7 @@ struct TokenWithOwnerRow {
 impl From<TokenWithOwnerRow> for ApiTokenWithOwner {
     fn from(r: TokenWithOwnerRow) -> Self {
         ApiTokenWithOwner {
-            token: ApiToken { id: r.id, user_id: r.user_id, token_hash: r.token_hash, label: r.label, created_at: r.created_at, last_used_at: r.last_used_at, revoked_at: r.revoked_at, expires_at: r.expires_at },
+            token: ApiToken { id: r.id, user_id: r.user_id, token_hash: r.token_hash, label: r.label, created_at: r.created_at, last_used_at: r.last_used_at, revoked_at: r.revoked_at, expires_at: r.expires_at, grant: TokenGrant::from_stored(r.scopes, r.repository_ids) },
             owner_username: r.owner_username,
             owner_organization_id: r.owner_organization_id,
             owner_is_super_admin: r.owner_is_super_admin,
@@ -71,8 +77,9 @@ impl From<TokenWithOwnerRow> for ApiTokenWithOwner {
 #[async_trait]
 impl ApiTokenRepositoryPort for PostgresApiTokenRepository {
     async fn insert(&self, token: &ApiToken) -> Result<(), DomainError> {
+        let scopes = token.grant.stored_scopes();
         sqlx::query!(
-            "INSERT INTO api_tokens (id, user_id, token_hash, label, created_at, last_used_at, revoked_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            "INSERT INTO api_tokens (id, user_id, token_hash, label, created_at, last_used_at, revoked_at, expires_at, scopes, repository_ids) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             token.id,
             token.user_id,
             token.token_hash,
@@ -81,6 +88,8 @@ impl ApiTokenRepositoryPort for PostgresApiTokenRepository {
             token.last_used_at,
             token.revoked_at,
             token.expires_at,
+            scopes.as_deref(),
+            token.grant.repositories(),
         )
         .execute(&self.pool)
         .await
@@ -91,7 +100,7 @@ impl ApiTokenRepositoryPort for PostgresApiTokenRepository {
     async fn list_for_user(&self, user_id: Uuid) -> Result<Vec<ApiToken>, DomainError> {
         let rows = sqlx::query_as!(
             TokenRow,
-            "SELECT id, user_id, token_hash, label, created_at, last_used_at, revoked_at, expires_at FROM api_tokens WHERE user_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC",
+            "SELECT id, user_id, token_hash, label, created_at, last_used_at, revoked_at, expires_at, scopes, repository_ids FROM api_tokens WHERE user_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC",
             user_id
         )
         .fetch_all(&self.pool)
@@ -103,7 +112,7 @@ impl ApiTokenRepositoryPort for PostgresApiTokenRepository {
     async fn list_with_owners(&self, organization_id: Option<Uuid>, limit: i64, offset: i64) -> Result<Vec<ApiTokenWithOwner>, DomainError> {
         let rows = sqlx::query_as!(
             TokenWithOwnerRow,
-            r#"SELECT t.id, t.user_id, t.token_hash, t.label, t.created_at, t.last_used_at, t.revoked_at, t.expires_at,
+            r#"SELECT t.id, t.user_id, t.token_hash, t.label, t.created_at, t.last_used_at, t.revoked_at, t.expires_at, t.scopes, t.repository_ids,
                       u.username AS owner_username, u.organization_id AS owner_organization_id, u.is_super_admin AS owner_is_super_admin
                FROM api_tokens t JOIN users u ON u.id = t.user_id
                WHERE $1::uuid IS NULL OR u.organization_id = $1
@@ -122,7 +131,7 @@ impl ApiTokenRepositoryPort for PostgresApiTokenRepository {
     async fn find_with_owner(&self, id: Uuid) -> Result<Option<ApiTokenWithOwner>, DomainError> {
         let row = sqlx::query_as!(
             TokenWithOwnerRow,
-            r#"SELECT t.id, t.user_id, t.token_hash, t.label, t.created_at, t.last_used_at, t.revoked_at, t.expires_at,
+            r#"SELECT t.id, t.user_id, t.token_hash, t.label, t.created_at, t.last_used_at, t.revoked_at, t.expires_at, t.scopes, t.repository_ids,
                       u.username AS owner_username, u.organization_id AS owner_organization_id, u.is_super_admin AS owner_is_super_admin
                FROM api_tokens t JOIN users u ON u.id = t.user_id
                WHERE t.id = $1"#,
@@ -137,7 +146,7 @@ impl ApiTokenRepositoryPort for PostgresApiTokenRepository {
     async fn find_by_hash(&self, token_hash: &str) -> Result<Option<ApiToken>, DomainError> {
         let row = sqlx::query_as!(
             TokenRow,
-            "SELECT id, user_id, token_hash, label, created_at, last_used_at, revoked_at, expires_at FROM api_tokens WHERE token_hash = $1",
+            "SELECT id, user_id, token_hash, label, created_at, last_used_at, revoked_at, expires_at, scopes, repository_ids FROM api_tokens WHERE token_hash = $1",
             token_hash
         )
         .fetch_optional(&self.pool)
@@ -191,6 +200,7 @@ mod tests {
             last_used_at: None,
             revoked_at: None,
             expires_at: None,
+            grant: TokenGrant::packages(),
         }
     }
 

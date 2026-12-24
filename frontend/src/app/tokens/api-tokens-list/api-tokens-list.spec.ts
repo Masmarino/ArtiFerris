@@ -1,11 +1,22 @@
+import { signal } from '@angular/core'
 import { TestBed } from '@angular/core/testing'
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing'
 import { provideHttpClient } from '@angular/common/http'
 import { ApiTokensList } from './api-tokens-list'
 import { apiTokenProviders } from '../infrastructure/api-token.providers'
+import { repositoryProviders } from '../../repositories/infrastructure/repository.providers'
+import { MeService } from '../../shell/application/me.service'
 import { ConfirmService } from '../../shared/confirm.service'
 
-const LAPTOP = { id: '1', label: 'laptop', created_at: '2026-01-01T00:00:00Z', last_used_at: null }
+const LAPTOP = {
+  id: '1',
+  label: 'laptop',
+  scopes: ['packages:write'],
+  repositories: null,
+  created_at: '2026-01-01T00:00:00Z',
+  last_used_at: null,
+}
+const LIBS = { id: 'r1', name: 'libs', format: 'npm', owner_name: 'acme' }
 
 function setup(confirm?: { ask: (options: unknown) => Promise<boolean> }) {
   TestBed.configureTestingModule({
@@ -13,6 +24,11 @@ function setup(confirm?: { ask: (options: unknown) => Promise<boolean> }) {
       provideHttpClient(),
       provideHttpClientTesting(),
       ...apiTokenProviders,
+      ...repositoryProviders,
+      {
+        provide: MeService,
+        useValue: { isSuperAdmin: signal(false), isOrganizationAdmin: signal(false) },
+      },
       ...(confirm ? [{ provide: ConfirmService, useValue: confirm }] : []),
     ],
   })
@@ -133,6 +149,121 @@ describe('ApiTokensList', () => {
     httpMock.expectNone('/api/tokens/1')
   })
 
+  describe('token scopes', () => {
+    function open() {
+      const context = setup()
+      context.httpMock.expectOne('/api/tokens').flush([])
+      context.fixture.componentInstance.newLabel.setValue('agent')
+      context.fixture.detectChanges()
+      return context
+    }
+    const areas = (el: HTMLElement) =>
+      Array.from(el.querySelectorAll('[data-area]')).map((each) => each.getAttribute('data-area'))
+    function pick(el: HTMLElement, group: string, option: string) {
+      const button = Array.from(el.querySelectorAll<HTMLElement>(`${group} [role="radio"]`)).find(
+        (each) => text(each) === option,
+      )
+      button!.click()
+    }
+    const submit = (el: HTMLElement) =>
+      el.querySelector<HTMLButtonElement>('.api-tokens-list__submit button')!
+
+    it('shows what each token may do', () => {
+      const { fixture, httpMock, el } = setup()
+      httpMock.expectOne('/api/tokens').flush([LAPTOP, { ...LAPTOP, id: '2', scopes: null }])
+      fixture.detectChanges()
+
+      const rows = el.querySelectorAll('.api-tokens-list__rows > li')
+      expect(text(rows[0])).toContain('Paquets : lecture et écriture')
+      expect(text(rows[1])).toContain('npm et Docker')
+    })
+
+    it('sends the level chosen in each area', () => {
+      const { fixture, httpMock, el } = open()
+
+      pick(el, '[data-area="packages"]', 'Lecture')
+      pick(el, '[data-area="scans"]', 'Écriture')
+      fixture.detectChanges()
+      fixture.componentInstance.createToken()
+
+      expect(httpMock.expectOne('/api/tokens').request.body).toEqual({
+        label: 'agent',
+        scopes: ['packages:read', 'scans:write'],
+      })
+    })
+
+    it('offers administration to administrators only', () => {
+      const { fixture, el } = open()
+      expect(areas(el)).toEqual(['packages', 'repositories', 'scans', 'organizations'])
+
+      TestBed.inject(MeService).isOrganizationAdmin.set(true)
+      fixture.detectChanges()
+      expect(areas(el)).toContain('admin')
+    })
+
+    it('needs at least one scope', () => {
+      const { fixture, httpMock, el } = open()
+
+      pick(el, '[data-area="packages"]', 'Aucun')
+      fixture.detectChanges()
+
+      expect(submit(el).disabled).toBe(true)
+      expect(el.textContent).toContain('Choisissez au moins une portée.')
+      fixture.componentInstance.createToken()
+      httpMock.expectNone((req) => req.method === 'POST')
+    })
+
+    it('limits a token to the chosen repositories, without the instance-wide areas', () => {
+      const { fixture, httpMock, el } = open()
+
+      pick(el, '.api-tokens-list__reach', 'Certains dépôts')
+      httpMock.expectOne('/api/repositories').flush([LIBS, { ...LIBS, id: 'r2', name: 'apps' }])
+      fixture.detectChanges()
+      expect(areas(el)).toEqual(['packages', 'repositories', 'scans'])
+      expect(submit(el).disabled).toBe(true)
+      expect(el.textContent).toContain('Choisissez au moins un dépôt.')
+
+      el.querySelector<HTMLInputElement>('.api-tokens-list__repositories input')!.click()
+      fixture.detectChanges()
+      expect(submit(el).disabled).toBe(false)
+      fixture.componentInstance.createToken()
+
+      expect(httpMock.expectOne('/api/tokens').request.body).toEqual({
+        label: 'agent',
+        scopes: ['packages:write'],
+        repository_ids: ['r1'],
+      })
+    })
+
+    it('says so when the repositories cannot be loaded, and loads them again on demand', () => {
+      const { fixture, httpMock, el } = open()
+
+      pick(el, '.api-tokens-list__reach', 'Certains dépôts')
+      httpMock.expectOne('/api/repositories').flush(null, { status: 500, statusText: 'boom' })
+      fixture.detectChanges()
+      const alert = el.querySelector('.api-tokens-list__form gbt-alert')!
+      expect(text(alert)).toContain("Les dépôts n'ont pas pu être chargés.")
+
+      alert.querySelector('button')!.click()
+      httpMock.expectOne('/api/repositories').flush([LIBS])
+      fixture.detectChanges()
+      expect(text(el.querySelector('.api-tokens-list__repositories'))).toContain('libs')
+    })
+
+    it('refuses more repositories than the server accepts', () => {
+      const { fixture, httpMock, el } = open()
+      fixture.componentInstance.chooseReach('selected')
+      const many = Array.from({ length: 51 }, (_, i) => ({ ...LIBS, id: `r${i}` }))
+      httpMock.expectOne('/api/repositories').flush(many)
+
+      fixture.componentInstance.chosenRepositories.set(many.map(({ id }) => id))
+      fixture.detectChanges()
+
+      expect(el.textContent).toContain('Choisissez 50 dépôts au plus.')
+      expect(submit(el).disabled).toBe(true)
+    })
+  })
+
   describe('token lifetime', () => {
     function open() {
       const context = setup()
@@ -166,7 +297,7 @@ describe('ApiTokensList', () => {
 
       fixture.componentInstance.createToken()
       const req = httpMock.expectOne('/api/tokens')
-      expect(req.request.body).toEqual({ label: 'laptop' })
+      expect(req.request.body).toEqual({ label: 'laptop', scopes: ['packages:write'] })
       req.flush({ id: '2', token: 'hgr_plain' })
       httpMock.expectOne('/api/tokens').flush([])
       fixture.detectChanges()
@@ -182,7 +313,11 @@ describe('ApiTokensList', () => {
 
       fixture.componentInstance.createToken()
       const req = httpMock.expectOne('/api/tokens')
-      expect(req.request.body).toEqual({ label: 'laptop', current_password: 's3cret!' })
+      expect(req.request.body).toEqual({
+        label: 'laptop',
+        scopes: ['packages:write'],
+        current_password: 's3cret!',
+      })
       req.flush({ id: '2', token: 'hgr_plain' })
       httpMock.expectOne('/api/tokens').flush([])
       fixture.detectChanges()

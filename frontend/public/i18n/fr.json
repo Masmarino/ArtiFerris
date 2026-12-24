@@ -97,7 +97,8 @@
       "password_reset_link_invalid": "Ce lien de réinitialisation est invalide, a déjà servi ou a expiré.",
       "own_password_reset": "Utilisez Mon compte pour changer votre propre mot de passe.",
       "account_not_activated": "Ce compte n'est pas encore activé : renvoyez-lui plutôt l'invitation.",
-      "password_managed_by_identity_provider": "Cette organisation se connecte par son fournisseur d'identité, qui gère ses mots de passe."
+      "password_managed_by_identity_provider": "Cette organisation se connecte par son fournisseur d'identité, qui gère ses mots de passe.",
+      "unknown_token_repository": "L'un des dépôts choisis n'existe plus ou ne vous est plus accessible."
     }
   },
   "catalog": {
@@ -379,7 +380,7 @@
   "tokens": {
     "create": {
       "heading": "Nouveau jeton",
-      "description": "Un jeton authentifie npm publish et npm install depuis votre .npmrc. Nommez-le d'après la machine ou l'outil qui s'en sert.",
+      "description": "Un jeton remplace votre session pour un programme : npm, Docker, un script, une CI ou un agent. Il ne fait que ce que ses portées permettent, dans la limite de vos droits.",
       "name": "Nom du jeton",
       "namePlaceholder": "ex. ci-npm-publish",
       "password": "Mot de passe (facultatif)",
@@ -412,7 +413,7 @@
     },
     "empty": {
       "heading": "Aucun jeton",
-      "message": "Générez-en un pour publier ou installer des paquets npm depuis un script, une CI ou un autre outil."
+      "message": "Générez-en un pour npm, Docker, un script, une CI ou un autre outil."
     },
     "errors": {
       "tooMany": "Trop de tentatives, réessayez plus tard.",
@@ -425,12 +426,58 @@
       "heading": "Révoquer le jeton",
       "confirm": "Révoquer",
       "label": "Révoquer le jeton {{ label }}",
-      "message": "Les outils et scripts qui utilisent « {{ label }} » ne pourront plus publier ni installer de paquets. Un jeton révoqué ne peut pas être réactivé.",
+      "message": "Les outils et scripts qui utilisent « {{ label }} » perdront aussitôt l'accès. Un jeton révoqué ne peut pas être réactivé.",
       "done": "Jeton révoqué."
     },
     "table": {
       "caption": "Jetons API",
       "createdAt": "Créé le"
+    },
+    "scopes": {
+      "title": "Portées",
+      "description": "Choisissez ce que le jeton peut faire dans chaque domaine. L'écriture comprend la lecture.",
+      "noneChosen": "Choisissez au moins une portée.",
+      "none": "Aucun",
+      "read": "Lecture",
+      "write": "Écriture",
+      "readOn": "{{ area }} : lecture",
+      "readWriteOn": "{{ area }} : lecture et écriture",
+      "legacy": "npm et Docker",
+      "limitedTo": "Limité à : {{ names }}",
+      "deletedRepository": "dépôt supprimé",
+      "areas": {
+        "packages": {
+          "name": "Paquets",
+          "hint": "Publier, installer et supprimer des paquets npm et des images Docker."
+        },
+        "repositories": {
+          "name": "Dépôts",
+          "hint": "Créer et régler les dépôts, leurs droits et leurs groupes."
+        },
+        "scans": {
+          "name": "Analyses",
+          "hint": "Vulnérabilités des paquets et des images, et lancement des analyses."
+        },
+        "organizations": {
+          "name": "Organisations",
+          "hint": "Organisations, membres et utilisateurs."
+        },
+        "admin": {
+          "name": "Administration",
+          "hint": "Réglages de l'instance, métriques et journal d'audit."
+        }
+      }
+    },
+    "reach": {
+      "title": "Dépôts accessibles",
+      "all": "Tous mes dépôts",
+      "selected": "Certains dépôts",
+      "hint": "Le jeton ne verra pas les autres dépôts. Il ne peut porter ni sur les organisations ni sur l'administration.",
+      "loading": "Chargement des dépôts…",
+      "loadFailed": "Les dépôts n'ont pas pu être chargés.",
+      "empty": "Vous n'avez accès à aucun dépôt.",
+      "noneChosen": "Choisissez au moins un dépôt.",
+      "tooMany": "Choisissez {{ max }} dépôts au plus."
     }
   },
   "users": {

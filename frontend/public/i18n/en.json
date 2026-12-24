@@ -97,7 +97,8 @@
       "password_reset_link_invalid": "This reset link is invalid, was already used or has expired.",
       "own_password_reset": "Use My account to change your own password.",
       "account_not_activated": "This account is not activated yet: resend the invitation instead.",
-      "password_managed_by_identity_provider": "This organization signs in through its identity provider, which manages its passwords."
+      "password_managed_by_identity_provider": "This organization signs in through its identity provider, which manages its passwords.",
+      "unknown_token_repository": "One of the chosen repositories no longer exists or is no longer accessible to you."
     }
   },
   "catalog": {
@@ -379,7 +380,7 @@
   "tokens": {
     "create": {
       "heading": "New token",
-      "description": "A token authenticates npm publish and npm install from your .npmrc. Name it after the machine or tool that uses it.",
+      "description": "A token stands in for your session in a program: npm, Docker, a script, a CI or an agent. It does only what its scopes allow, within your own rights.",
       "name": "Token name",
       "namePlaceholder": "e.g. ci-npm-publish",
       "password": "Password (optional)",
@@ -412,7 +413,7 @@
     },
     "empty": {
       "heading": "No tokens",
-      "message": "Generate one to publish or install npm packages from a script, a CI or another tool."
+      "message": "Generate one for npm, Docker, a script, a CI or another tool."
     },
     "errors": {
       "tooMany": "Too many attempts, try again later.",
@@ -425,12 +426,58 @@
       "heading": "Revoke the token",
       "confirm": "Revoke",
       "label": "Revoke the token {{ label }}",
-      "message": "The tools and scripts that use “{{ label }}” will no longer be able to publish or install packages. A revoked token cannot be reactivated.",
+      "message": "The tools and scripts that use “{{ label }}” will lose access at once. A revoked token cannot be reactivated.",
       "done": "Token revoked."
     },
     "table": {
       "caption": "API tokens",
       "createdAt": "Created on"
+    },
+    "scopes": {
+      "title": "Scopes",
+      "description": "Choose what the token can do in each area. Write includes read.",
+      "noneChosen": "Choose at least one scope.",
+      "none": "None",
+      "read": "Read",
+      "write": "Write",
+      "readOn": "{{ area }}: read",
+      "readWriteOn": "{{ area }}: read and write",
+      "legacy": "npm and Docker",
+      "limitedTo": "Limited to: {{ names }}",
+      "deletedRepository": "deleted repository",
+      "areas": {
+        "packages": {
+          "name": "Packages",
+          "hint": "Publish, install and delete npm packages and Docker images."
+        },
+        "repositories": {
+          "name": "Repositories",
+          "hint": "Create and configure repositories, their permissions and groups."
+        },
+        "scans": {
+          "name": "Scans",
+          "hint": "Vulnerabilities of packages and images, and starting scans."
+        },
+        "organizations": {
+          "name": "Organizations",
+          "hint": "Organizations, members and users."
+        },
+        "admin": {
+          "name": "Administration",
+          "hint": "Instance settings, metrics and the audit log."
+        }
+      }
+    },
+    "reach": {
+      "title": "Accessible repositories",
+      "all": "All my repositories",
+      "selected": "Some repositories",
+      "hint": "The token will not see the other repositories. It cannot cover organizations or administration.",
+      "loading": "Loading the repositories…",
+      "loadFailed": "The repositories could not be loaded.",
+      "empty": "You have access to no repository.",
+      "noneChosen": "Choose at least one repository.",
+      "tooMany": "Choose {{ max }} repositories at most."
     }
   },
   "users": {

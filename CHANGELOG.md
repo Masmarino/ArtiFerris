@@ -6,6 +6,20 @@ versions suivent [SemVer](https://semver.org/lang/fr/). Chaque section sert de t
 
 ## [Non publié]
 
+### Ajouté
+
+- **Jetons API à portées, acceptés par l'API REST** (#231). Chaque jeton porte des portées `domaine:niveau` (`packages`,
+  `repositories`, `scans`, `organizations`, `admin` ; `read` ou `write`) et peut être limité à certains dépôts. Elles valent
+  aussi pour npm et Docker : un jeton `packages:read` ne peut ni publier, ni supprimer, ni pousser une image. Un refus porte
+  un code stable (`insufficient_scope`, `session_required`, `token_limited_to_repositories`). Gérer les jetons, les mots de
+  passe et les seconds facteurs, ou nommer un administrateur, reste réservé à une session.
+  - Les jetons existants gardent leur accès à npm et à Docker et n'ouvrent pas l'API REST. `POST /api/tokens` sans `scopes`
+    crée un jeton `packages:write`.
+  - Un jeton API inconnu, expiré, révoqué ou sans portée est désormais refusé par les routes publiques de l'API, au lieu
+    d'être ignoré.
+  - **Retour à une version antérieure** : elle ignore les portées, et un jeton restreint y retrouve tous les droits de son
+    propriétaire sur npm et Docker. Révoquez d'abord les jetons restreints.
+
 ### Modifié
 
 - **Nouvelle apparence de l'application** avec Gabarit 5.1 (au lieu de 2.2) : un fond en dégradé sous toute la fenêtre, des

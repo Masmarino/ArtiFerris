@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core'
 import { HttpClient } from '@angular/common/http'
 import { Observable } from 'rxjs'
-import { ApiToken, CreatedApiToken } from '../domain/api-token.entity'
+import { ApiToken, CreatedApiToken, NewApiToken } from '../domain/api-token.entity'
 import { ApiTokenPort } from '../application/api-token.port'
 import { apiPath } from '../../shared/api-path'
 
@@ -13,11 +13,13 @@ export class HttpApiTokenAdapter implements ApiTokenPort {
     return this.http.get<ApiToken[]>('/api/tokens')
   }
 
-  create(label: string, currentPassword: string | null = null): Observable<CreatedApiToken> {
-    return this.http.post<CreatedApiToken>(
-      '/api/tokens',
-      currentPassword ? { label, current_password: currentPassword } : { label },
-    )
+  create(token: NewApiToken): Observable<CreatedApiToken> {
+    return this.http.post<CreatedApiToken>('/api/tokens', {
+      label: token.label,
+      scopes: token.scopes,
+      ...(token.repositoryIds ? { repository_ids: token.repositoryIds } : {}),
+      ...(token.currentPassword ? { current_password: token.currentPassword } : {}),
+    })
   }
 
   revoke(id: string): Observable<void> {

@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::audit::SecurityAuditRecord;
 use crate::error::DomainError;
+use crate::token_scope::TokenGrant;
 
 #[derive(Debug, Clone)]
 pub struct ApiToken {
@@ -16,6 +17,7 @@ pub struct ApiToken {
     pub revoked_at: Option<OffsetDateTime>,
     /// `None` means no expiry: only rows that predate expiry. New tokens always get one.
     pub expires_at: Option<OffsetDateTime>,
+    pub grant: TokenGrant,
 }
 
 impl ApiToken {
@@ -64,6 +66,7 @@ mod tests {
             last_used_at: None,
             revoked_at: None,
             expires_at: None,
+            grant: TokenGrant::packages(),
         };
         assert!(token.is_active());
     }
@@ -79,6 +82,7 @@ mod tests {
             last_used_at: None,
             revoked_at: Some(OffsetDateTime::now_utc()),
             expires_at: None,
+            grant: TokenGrant::packages(),
         };
         assert!(!token.is_active());
     }
@@ -94,6 +98,7 @@ mod tests {
             last_used_at: None,
             revoked_at: None,
             expires_at: Some(OffsetDateTime::now_utc() + time::Duration::days(1)),
+            grant: TokenGrant::packages(),
         };
         assert!(token.is_active());
     }
@@ -109,6 +114,7 @@ mod tests {
             last_used_at: None,
             revoked_at: None,
             expires_at: Some(OffsetDateTime::now_utc() - time::Duration::days(1)),
+            grant: TokenGrant::packages(),
         };
         assert!(!token.is_active());
     }

@@ -19,15 +19,29 @@ import { Alert } from '@masmarino/gabarit/alert'
 import { Badge } from '@masmarino/gabarit/badge'
 import { Button } from '@masmarino/gabarit/button'
 import { Card } from '@masmarino/gabarit/card'
+import { CheckboxGroup, CheckboxGroupOption } from '@masmarino/gabarit/checkbox-group'
 import { CopyField } from '@masmarino/gabarit/copy-field'
 import { EmptyState } from '@masmarino/gabarit/empty-state'
 import { formatRelativeTime } from '@masmarino/gabarit/format'
 import { Icon } from '@masmarino/gabarit/icon'
 import { GbtInput } from '@masmarino/gabarit/input'
 import { ListRow } from '@masmarino/gabarit/list-row'
+import { SegmentedControl, SegmentedControlOption } from '@masmarino/gabarit/segmented-control'
 import { SkeletonList } from '@masmarino/gabarit/skeleton-list'
 import { API_TOKEN_LIFETIME_DAYS, ApiToken } from '../domain/api-token.entity'
+import {
+  DEFAULT_SCOPE_CHOICES,
+  MAX_TOKEN_REPOSITORIES,
+  ScopeArea,
+  ScopeChoice,
+  availableAreas,
+  scopesFromChoices,
+} from '../domain/token-scope'
+import { TokenScopes } from '../token-scopes/token-scopes'
 import { ApiTokensApplicationService } from '../application/api-tokens.application-service'
+import { RepositoriesService } from '../../repositories/application/repositories.service'
+import { RepositorySummary } from '../../repositories/domain/repository.entity'
+import { MeService } from '../../shell/application/me.service'
 import { ConfirmService } from '../../shared/confirm.service'
 import { ToastService } from '../../shared/toast.service'
 import { LocalizedDatePipe, formatLocalizedDate } from '../../shared/i18n/localized-date'
@@ -37,6 +51,8 @@ const MAX_LABEL_LENGTH = 100
 
 /** Relative up to a month ("il y a 3 j"), then the date. */
 const RELATIVE_OPTIONS = { style: 'short', maxUnit: 'day', absoluteAfterDays: 30 } as const
+
+type RepositoryReach = 'all' | 'selected'
 
 interface CreatedToken {
   id: string
@@ -77,13 +93,16 @@ function createErrorMessage(error: unknown): string {
     Badge,
     Button,
     Card,
+    CheckboxGroup,
     CopyField,
     EmptyState,
     GbtInput,
     Icon,
     ListRow,
     LocalizedDatePipe,
+    SegmentedControl,
     SkeletonList,
+    TokenScopes,
   ],
   templateUrl: './api-tokens-list.html',
   styleUrl: './api-tokens-list.scss',
@@ -91,6 +110,8 @@ function createErrorMessage(error: unknown): string {
 })
 export class ApiTokensList implements OnInit {
   private readonly tokenService = inject(ApiTokensApplicationService)
+  private readonly repositoriesService = inject(RepositoriesService)
+  private readonly me = inject(MeService)
   private readonly confirmService = inject(ConfirmService)
   private readonly toastService = inject(ToastService)
   private readonly injector = inject(Injector)
@@ -114,6 +135,58 @@ export class ApiTokensList implements OnInit {
 
   protected readonly typedLabel = toSignal(this.newLabel.valueChanges, { initialValue: '' })
   private readonly typedPassword = toSignal(this.newPassword.valueChanges, { initialValue: '' })
+
+  readonly choices = signal(DEFAULT_SCOPE_CHOICES)
+  readonly reach = signal<RepositoryReach>('all')
+  readonly chosenRepositories = signal<string[]>([])
+  private readonly repositories = signal<RepositorySummary[]>([])
+  protected readonly repositoriesState = signal<'loading' | 'loaded' | 'failed'>('loading')
+
+  protected readonly areas = computed(() =>
+    availableAreas(
+      this.me.isSuperAdmin() || this.me.isOrganizationAdmin(),
+      this.reach() === 'selected',
+    ),
+  )
+  protected readonly levelOptions = computed<SegmentedControlOption<ScopeChoice>[]>(() => [
+    { value: 'none', label: t('tokens.scopes.none') },
+    { value: 'read', label: t('tokens.scopes.read') },
+    { value: 'write', label: t('tokens.scopes.write') },
+  ])
+  protected readonly reachOptions = computed<SegmentedControlOption<RepositoryReach>[]>(() => [
+    { value: 'all', label: t('tokens.reach.all') },
+    { value: 'selected', label: t('tokens.reach.selected') },
+  ])
+  protected readonly repositoryOptions = computed<CheckboxGroupOption[]>(() =>
+    this.repositories().map(({ id, name, format, owner_name }) => ({
+      value: id,
+      label: name,
+      hint: `${owner_name} · ${format}`,
+    })),
+  )
+  private readonly scopes = computed(() => scopesFromChoices(this.areas(), this.choices()))
+
+  protected readonly tooManyRepositories = computed(() =>
+    this.chosenRepositories().length > MAX_TOKEN_REPOSITORIES
+      ? t('tokens.reach.tooMany', { max: MAX_TOKEN_REPOSITORIES })
+      : null,
+  )
+  /** What is still missing to generate the token, besides its name. */
+  protected readonly missing = computed(() => {
+    if (this.scopes().length === 0) {
+      return t('tokens.scopes.noneChosen')
+    }
+    return this.reach() === 'selected' && this.chosenRepositories().length === 0
+      ? t('tokens.reach.noneChosen')
+      : null
+  })
+  protected readonly canCreate = computed(
+    () =>
+      !!this.typedLabel().trim() &&
+      !this.labelError() &&
+      !this.missing() &&
+      !(this.reach() === 'selected' && this.tooManyRepositories()),
+  )
 
   /** A token made with the password lasts a year; without, a week. */
   readonly lifetimeDays = computed(() =>
@@ -171,19 +244,50 @@ export class ApiTokensList implements OnInit {
       : t(agoKey, { when: relative })
   }
 
+  protected choose(area: ScopeArea, choice: ScopeChoice): void {
+    this.choices.update((choices) => ({ ...choices, [area]: choice }))
+  }
+
+  chooseReach(reach: RepositoryReach): void {
+    this.reach.set(reach)
+    if (reach === 'selected' && this.repositoriesState() !== 'loaded') {
+      this.loadRepositories()
+    }
+  }
+
+  protected loadRepositories(): void {
+    this.repositoriesState.set('loading')
+    this.repositoriesService.list().subscribe({
+      next: (repositories) => {
+        this.repositories.set(repositories)
+        this.repositoriesState.set('loaded')
+      },
+      error: () => this.repositoriesState.set('failed'),
+    })
+  }
+
   createToken(): void {
     const label = this.newLabel.value.trim()
-    if (!label || this.labelError() || this.creatingToken()) return
+    if (!this.canCreate() || this.creatingToken()) return
     const password = this.newPassword.value
     const days = this.lifetimeDays()
     this.creatingToken.set(true)
     this.createError.set(null)
-    this.tokenService.create(label, password || null).subscribe({
+    const request = {
+      label,
+      scopes: this.scopes(),
+      repositoryIds: this.reach() === 'selected' ? this.chosenRepositories() : null,
+      currentPassword: password || null,
+    }
+    this.tokenService.create(request).subscribe({
       next: (result) => {
         this.creatingToken.set(false)
         this.created.set({ id: result.id, label, token: result.token, days })
         this.newLabel.setValue('')
         this.newPassword.setValue('')
+        this.choices.set(DEFAULT_SCOPE_CHOICES)
+        this.reach.set('all')
+        this.chosenRepositories.set([])
         this.reload()
         this.toastService.success(t('tokens.created.toast'))
         // Emptying the name disables the focused button, so the focus moves to the token, shown
