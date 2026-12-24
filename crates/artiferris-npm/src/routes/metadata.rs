@@ -1580,7 +1580,7 @@ mod tests {
     async fn limited_app(pool: PgPool, per_minute: usize) -> (axum::Router, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let mut state = test_state(pool, dir.path()).await;
-        state.guard = Arc::new(artiferris_application::request_guard::RequestGuard::default().with_anonymous_limit(Arc::new(artiferris_application::rate_limiter::RateLimiter::default()), per_minute));
+        state.guard = Arc::new(artiferris_application::request_guard::RequestGuard::default().with_anonymous_limit(Arc::new(artiferris_application::rate_limiter::RateLimiter::with_frozen_clock(b"")), per_minute));
         (crate::router(state), dir)
     }
 
