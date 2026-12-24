@@ -32,9 +32,18 @@ pub fn format_seconds(at: OffsetDateTime) -> String {
     format!("{year:04}-{:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z", u8::from(month))
 }
 
-/// Accepts any offset and returns the same instant in UTC.
+/// Accepts any offset and returns the same instant in UTC. An offset without its colon, `+0200`, is not RFC 3339 but is
+/// what `date +%FT%T%z` prints, and earlier releases read it.
 pub fn parse(text: &str) -> Result<OffsetDateTime, time::error::Parse> {
-    OffsetDateTime::parse(text, &Rfc3339).map(|at| at.to_offset(UtcOffset::UTC))
+    OffsetDateTime::parse(text, &Rfc3339)
+        .or_else(|error| with_offset_colon(text).and_then(|text| OffsetDateTime::parse(&text, &Rfc3339).ok()).ok_or(error))
+        .map(|at| at.to_offset(UtcOffset::UTC))
+}
+
+fn with_offset_colon(text: &str) -> Option<String> {
+    let (rest, minutes) = text.split_at_checked(text.len().checked_sub(2)?)?;
+    let hours = rest.get(rest.len().checked_sub(3)?..)?;
+    (hours.starts_with(['+', '-']) && !hours.contains(':')).then(|| format!("{rest}:{minutes}"))
 }
 
 pub fn serialize<S: Serializer>(at: &OffsetDateTime, serializer: S) -> Result<S::Ok, S::Error> {
@@ -96,6 +105,14 @@ mod tests {
         assert_eq!(at.offset(), UtcOffset::UTC);
         assert_eq!(format(at), "2025-12-31T23:30:00.500Z");
         assert_eq!(format(datetime!(2026-01-01 01:30 +2)), "2025-12-31T23:30:00Z");
+    }
+
+    #[test]
+    fn an_offset_without_its_colon_is_still_read() {
+        assert_eq!(parse("2026-01-01T01:30:00+0200").unwrap(), datetime!(2025-12-31 23:30 UTC));
+        assert_eq!(parse("2026-01-01T01:30:00.5-0330").unwrap(), datetime!(2026-01-01 05:00:00.5 UTC));
+        assert!(parse("2026-01-01T01:30:00+02").is_err());
+        assert!(parse("2026-01-01T01:30:00+é00").is_err());
     }
 
     #[test]

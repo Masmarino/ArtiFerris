@@ -81,7 +81,6 @@ struct DockerVulnerabilityResponse {
 #[derive(Serialize)]
 pub(super) struct DockerImageScanResultResponse {
     #[serde(with = "artiferris_domain::rfc3339")]
-
     scanned_at: OffsetDateTime,
     vulnerabilities: Vec<DockerVulnerabilityResponse>,
 }

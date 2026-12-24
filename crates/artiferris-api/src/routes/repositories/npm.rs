@@ -188,7 +188,6 @@ struct DependencyAuditFindingResponse {
 #[derive(Serialize)]
 pub(super) struct DependencyAuditResultResponse {
     #[serde(with = "artiferris_domain::rfc3339")]
-
     scanned_at: OffsetDateTime,
     packages_scanned: i32,
     truncated: bool,

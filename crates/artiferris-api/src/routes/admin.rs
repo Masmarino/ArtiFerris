@@ -192,7 +192,6 @@ struct MetricsHistoryParams {
 #[derive(Serialize)]
 struct MetricsSnapshotResponse {
     #[serde(with = "artiferris_domain::rfc3339")]
-
     recorded_at: OffsetDateTime,
     total_users: i64,
     total_repositories: i64,
@@ -572,7 +571,6 @@ struct ExportedPermissionResponse {
 #[derive(Serialize)]
 struct ConfigurationExportResponse {
     #[serde(with = "artiferris_domain::rfc3339")]
-
     exported_at: OffsetDateTime,
     users: Vec<ExportedUserResponse>,
     repositories: Vec<ExportedRepositoryResponse>,
