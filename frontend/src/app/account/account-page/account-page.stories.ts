@@ -17,6 +17,7 @@ import { KitMfaAdapter } from '../../auth/kit/kit-mfa.adapter'
 import { AuthService } from '../../auth/application/auth.service'
 import { SessionRevocationService } from '../../auth/application/session-revocation.service'
 import { ApiTokensApplicationService } from '../../tokens/application/api-tokens.application-service'
+import { RepositoriesService } from '../../repositories/application/repositories.service'
 import type { ApiToken } from '../../tokens/domain/api-token.entity'
 
 const PASSKEY_ONLY: MfaStatus = {
@@ -37,6 +38,8 @@ const APP_AND_PASSKEY: MfaStatus = { ...PASSKEY_ONLY, totpEnabled: true, backupC
 const TOKEN: ApiToken = {
   id: 't1',
   label: 'mon laptop',
+  scopes: ['packages:write'],
+  repositories: null,
   created_at: '2026-06-01T00:00:00Z',
   last_used_at: null,
 }
@@ -45,6 +48,7 @@ function fakeMe(isSuperAdmin = false): Partial<MeService> {
   return {
     username: signal('florian'),
     isSuperAdmin: signal(isSuperAdmin),
+    isOrganizationAdmin: signal(false),
     createdAt: signal('2026-01-01T00:00:00Z'),
     email: signal<string | null>('florian@corp.example'),
     changePassword: () => of(undefined),
@@ -100,6 +104,7 @@ const meta: Meta<AccountPage> = {
         withMfa(fakeMfa()),
         { provide: AuthService, useValue: { logoutEverywhere: () => of(undefined) } },
         { provide: ApiTokensApplicationService, useValue: fakeTokens() },
+        { provide: RepositoriesService, useValue: { list: () => of([]) } },
         { provide: SessionRevocationService, useValue: { signOutAndRedirect } },
       ],
     }),

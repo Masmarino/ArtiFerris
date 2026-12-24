@@ -24,7 +24,8 @@ lieu sûr, ils vous permettent de vous connecter si vous perdez votre appareil.
 ## Créer un jeton API
 
 Les clients npm et Docker ne passent pas par la double authentification : ils s'identifient avec un jeton. Dans
-**Mon compte**, onglet **Jetons API**, créez-en un et copiez-le : il ne s'affiche qu'une fois.
+**Mon compte**, onglet **Jetons d'accès**, créez-en un et copiez-le : il ne s'affiche qu'une fois. Les
+réglages proposés suffisent pour npm et Docker.
 
 ## Publier un premier paquet
 

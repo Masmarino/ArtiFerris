@@ -49,6 +49,8 @@ describe('ApiTokensAdmin', () => {
         user_id: 'u1',
         username: 'florian',
         label: 'laptop',
+        scopes: ['packages:write'],
+        repositories: null,
         created_at: '2026-01-01T00:00:00Z',
         last_used_at: null,
         revoked_at: null,
@@ -58,6 +60,8 @@ describe('ApiTokensAdmin', () => {
         user_id: 'u2',
         username: 'bob',
         label: 'ci',
+        scopes: ['packages:write'],
+        repositories: null,
         created_at: '2026-01-01T00:00:00Z',
         last_used_at: null,
         revoked_at: '2026-01-02T00:00:00Z',
@@ -74,6 +78,37 @@ describe('ApiTokensAdmin', () => {
     expect(text).toContain('bob')
   })
 
+  it('shows what each token may do, revoked ones included', () => {
+    const { fixture, httpMock } = render()
+    const token = { user_id: 'u1', username: 'florian', created_at: '2026-01-01T00:00:00Z' }
+    flushTokens(httpMock, [
+      {
+        ...token,
+        id: 't1',
+        label: 'agent',
+        scopes: ['scans:read'],
+        repositories: [{ id: 'r1', name: 'libs' }],
+        last_used_at: null,
+        revoked_at: null,
+      },
+      {
+        ...token,
+        id: 't2',
+        label: 'old',
+        scopes: null,
+        repositories: null,
+        last_used_at: null,
+        revoked_at: '2026-01-02T00:00:00Z',
+      },
+    ])
+    fixture.detectChanges()
+
+    const [active, revoked] = fixture.nativeElement.querySelectorAll('tbody tr')
+    expect(active.textContent).toContain('Analyses : lecture')
+    expect(active.textContent).toContain('Limité à : libs')
+    expect(revoked.textContent).toContain('npm et Docker')
+  })
+
   it('does not show the revoked section when there are no revoked tokens', () => {
     const { fixture, httpMock } = render()
     flushTokens(httpMock, [
@@ -82,6 +117,8 @@ describe('ApiTokensAdmin', () => {
         user_id: 'u1',
         username: 'florian',
         label: 'laptop',
+        scopes: ['packages:write'],
+        repositories: null,
         created_at: '2026-01-01T00:00:00Z',
         last_used_at: null,
         revoked_at: null,
@@ -100,6 +137,8 @@ describe('ApiTokensAdmin', () => {
         user_id: 'u1',
         username: 'florian',
         label: 'laptop',
+        scopes: ['packages:write'],
+        repositories: null,
         created_at: '2026-01-01T00:00:00Z',
         last_used_at: null,
         revoked_at: null,
@@ -140,6 +179,8 @@ describe('ApiTokensAdmin', () => {
         user_id: 'u1',
         username: 'florian',
         label: 'laptop',
+        scopes: ['packages:write'],
+        repositories: null,
         created_at: '2026-01-01T00:00:00Z',
         last_used_at: null,
         revoked_at: null,
@@ -168,6 +209,8 @@ describe('ApiTokensAdmin', () => {
         user_id: 'u1',
         username: 'org1-user',
         label: 'laptop',
+        scopes: ['packages:write'],
+        repositories: null,
         created_at: '2026-01-01T00:00:00Z',
         last_used_at: null,
         revoked_at: null,
@@ -192,6 +235,8 @@ describe('ApiTokensAdmin', () => {
         user_id: 'u1',
         username: 'florian',
         label: 'laptop',
+        scopes: ['packages:write'],
+        repositories: null,
         created_at: '2026-01-01T00:00:00Z',
         last_used_at: null,
         revoked_at: null,
@@ -214,6 +259,8 @@ describe('ApiTokensAdmin', () => {
       user_id: username,
       username,
       label: 'laptop',
+      scopes: ['packages:write'],
+      repositories: null,
       created_at: '2026-01-01T00:00:00Z',
       last_used_at: null,
       revoked_at: null,
@@ -240,6 +287,8 @@ describe('ApiTokensAdmin', () => {
       user_id: 'u1',
       username: 'florian',
       label: `key-${i}`,
+      scopes: ['packages:write'],
+      repositories: null,
       created_at: '2026-01-01T00:00:00Z',
       last_used_at: null,
       revoked_at: revoked ? '2026-02-01T00:00:00Z' : null,

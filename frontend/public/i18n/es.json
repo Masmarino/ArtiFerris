@@ -97,7 +97,8 @@
       "password_reset_link_invalid": "Este enlace de restablecimiento no es válido, ya se ha usado o ha caducado.",
       "own_password_reset": "Use Mi cuenta para cambiar su propia contraseña.",
       "account_not_activated": "Esta cuenta aún no está activada: reenvíe la invitación.",
-      "password_managed_by_identity_provider": "Esta organización inicia sesión a través de su proveedor de identidad, que gestiona sus contraseñas."
+      "password_managed_by_identity_provider": "Esta organización inicia sesión a través de su proveedor de identidad, que gestiona sus contraseñas.",
+      "unknown_token_repository": "Uno de los repositorios elegidos ya no existe o ya no le es accesible."
     }
   },
   "catalog": {
@@ -379,7 +380,7 @@
   "tokens": {
     "create": {
       "heading": "Nuevo token",
-      "description": "Un token autentica npm publish y npm install desde su .npmrc. Póngale el nombre de la máquina o la herramienta que lo usa.",
+      "description": "Un token sustituye su sesión en un programa: npm, Docker, un script, una CI o un agente. Solo hace lo que permiten sus alcances, dentro de sus propios derechos.",
       "name": "Nombre del token",
       "namePlaceholder": "p. ej. ci-npm-publish",
       "password": "Contraseña (opcional)",
@@ -412,7 +413,7 @@
     },
     "empty": {
       "heading": "Ningún token",
-      "message": "Genere uno para publicar o instalar paquetes npm desde un script, una CI u otra herramienta."
+      "message": "Genere uno para npm, Docker, un script, una CI u otra herramienta."
     },
     "errors": {
       "tooMany": "Demasiados intentos, inténtelo de nuevo más tarde.",
@@ -425,12 +426,58 @@
       "heading": "Revocar el token",
       "confirm": "Revocar",
       "label": "Revocar el token {{ label }}",
-      "message": "Las herramientas y scripts que usan «{{ label }}» ya no podrán publicar ni instalar paquetes. Un token revocado no se puede reactivar.",
+      "message": "Las herramientas y scripts que usan «{{ label }}» perderán el acceso de inmediato. Un token revocado no se puede reactivar.",
       "done": "Token revocado."
     },
     "table": {
       "caption": "Tokens de API",
       "createdAt": "Creado el"
+    },
+    "scopes": {
+      "title": "Alcances",
+      "description": "Elija lo que el token puede hacer en cada ámbito. La escritura incluye la lectura.",
+      "noneChosen": "Elija al menos un alcance.",
+      "none": "Ninguno",
+      "read": "Lectura",
+      "write": "Escritura",
+      "readOn": "{{ area }}: lectura",
+      "readWriteOn": "{{ area }}: lectura y escritura",
+      "legacy": "npm y Docker",
+      "limitedTo": "Limitado a: {{ names }}",
+      "deletedRepository": "repositorio eliminado",
+      "areas": {
+        "packages": {
+          "name": "Paquetes",
+          "hint": "Publicar, instalar y eliminar paquetes npm e imágenes Docker."
+        },
+        "repositories": {
+          "name": "Repositorios",
+          "hint": "Crear y configurar los repositorios, sus permisos y sus grupos."
+        },
+        "scans": {
+          "name": "Análisis",
+          "hint": "Vulnerabilidades de los paquetes y las imágenes, e inicio de los análisis."
+        },
+        "organizations": {
+          "name": "Organizaciones",
+          "hint": "Organizaciones, miembros y usuarios."
+        },
+        "admin": {
+          "name": "Administración",
+          "hint": "Ajustes de la instancia, métricas y registro de auditoría."
+        }
+      }
+    },
+    "reach": {
+      "title": "Repositorios accesibles",
+      "all": "Todos mis repositorios",
+      "selected": "Algunos repositorios",
+      "hint": "El token no verá los demás repositorios. No puede abarcar las organizaciones ni la administración.",
+      "loading": "Cargando los repositorios…",
+      "loadFailed": "No se pudieron cargar los repositorios.",
+      "empty": "No tiene acceso a ningún repositorio.",
+      "noneChosen": "Elija al menos un repositorio.",
+      "tooMany": "Elija {{ max }} repositorios como máximo."
     }
   },
   "users": {

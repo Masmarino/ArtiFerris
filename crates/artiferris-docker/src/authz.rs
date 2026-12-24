@@ -126,8 +126,11 @@ pub async fn member_is_readable(
     in_scope && caller_can_read(state, user, member_id, member_organization_id).await
 }
 
-/// The caller's grants now, not as of the token: super-admin, admin of the member's organization, or a `Read` grant on it.
+/// The caller's grants now, not as of the token, within what the API token is limited to: super-admin, admin of the member's organization, or a `Read` grant on it.
 async fn caller_can_read(state: &DockerState, user: &DockerAuthUser, repository_id: Uuid, repository_organization_id: Uuid) -> bool {
+    if !user.grant.reaches(repository_id) {
+        return false;
+    }
     let Ok(Some(live)) = state.users.find_by_id(user.user_id).await else { return false };
     if live.is_super_admin || organization_admin_bypass_role(live.is_organization_admin, live.organization_id, repository_organization_id).is_some() {
         return true;
@@ -172,10 +175,12 @@ pub fn require_granted_action_for_route(user: &DockerAuthUser, resolved_reposito
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use artiferris_domain::token_scope::TokenGrant;
     use artiferris_domain::docker_registry::DockerGrantedScope;
 
     fn user(is_super_admin: bool, organization_id: Uuid) -> DockerAuthUser {
-        DockerAuthUser { user_id: Uuid::new_v4(), is_super_admin, organization_id, granted_scope: None }
+        DockerAuthUser { user_id: Uuid::new_v4(), is_super_admin, organization_id, granted_scope: None, grant: Arc::new(TokenGrant::packages()) }
     }
 
     fn repo(organization_id: Uuid, format: RepositoryFormat, repo_type: RepositoryType) -> PackageRepositorySummary {
@@ -383,6 +388,7 @@ mod tests {
         let repo_a_id = Uuid::new_v4();
         let repo_b_id = Uuid::new_v4();
         let user = DockerAuthUser {
+            grant: Arc::new(TokenGrant::packages()),
             user_id: Uuid::new_v4(),
             organization_id: Uuid::new_v4(),
             is_super_admin: false,
@@ -403,6 +409,7 @@ mod tests {
     fn a_granted_scope_for_the_matching_repository_id_and_name_is_accepted() {
         let repo_id = Uuid::new_v4();
         let user = DockerAuthUser {
+            grant: Arc::new(TokenGrant::packages()),
             user_id: Uuid::new_v4(),
             organization_id: Uuid::new_v4(),
             is_super_admin: false,

@@ -47,7 +47,8 @@ A hexagonal Rust backend, with an Angular 22 frontend served by the same binary.
 **Accounts and access**
 - Local accounts (Argon2), LDAP/Active Directory and OIDC. SAML is not supported.
 - Mandatory second factor (TOTP or passkey) with backup codes.
-- Personal API tokens; admins can list and revoke everyone's.
+- Personal API tokens with scopes (`packages:read`, `scans:write`…), optionally limited to some repositories, for npm,
+  Docker and the REST API; admins can list and revoke everyone's.
 - Per-repository permissions (`read`, `write`, `admin`), e-mail invitations (the admin enters only the address, the invitee picks their username on activation), throttling of failed sign-ins.
 
 **Administration**
@@ -202,6 +203,9 @@ is typed again.
 - Argon2 passwords; mandatory MFA; a separate, short-lived token for "password verified, second factor pending", not
   interchangeable with a session.
 - Per-repository permissions checked on every route, not just hidden in the interface.
+- An API token exceeds neither its scopes nor its owner's rights. Managing tokens, passwords and second factors, or making
+  someone an administrator, needs a session. A route with no declared scope is refused to tokens. Tokens from before scopes
+  keep npm and Docker, without the REST API.
 - Audit log (365 days by default, `AUDIT_RETENTION_DAYS`, `0` to keep everything) and security log. Failed sign-ins
   record the typed name (64 characters at most): a password pasted into that field may end up there, readable by
   super-admins.

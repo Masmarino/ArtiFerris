@@ -20,6 +20,12 @@ impl artiferris_application::authz_primitives::OrganizationScoped for AuthUser {
 /// organization-admin bypass and the live explicit-grant lookup. Only `effective_repository_role` adds the
 /// public-organization bypass: "public" unlocks reading package content, not the permission roster.
 async fn base_repository_role(state: &AppState, user: &AuthUser, repository_id: Uuid) -> Result<(Option<PackageRepositorySummary>, Option<Role>), StatusCode> {
+    // The extractor has checked the repository the route names; this covers one named elsewhere, like a group's member.
+    if !user.reaches(repository_id) {
+        let repo = state.repositories.find_by_id(repository_id).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        return Ok((repo, None));
+    }
+
     if user.is_super_admin {
         return Ok((None, Some(Role::Admin)));
     }
@@ -52,7 +58,7 @@ pub struct RepositoryRoles {
 
 pub async fn repository_roles(state: &AppState, user: &AuthUser, repository_id: Uuid) -> Result<RepositoryRoles, StatusCode> {
     let (repo, explicit) = base_repository_role(state, user, repository_id).await?;
-    if user.is_super_admin {
+    if user.is_super_admin && user.reaches(repository_id) {
         return Ok(RepositoryRoles { effective: explicit, explicit });
     }
 
@@ -155,7 +161,7 @@ mod tests {
     use time::OffsetDateTime;
 
     fn user(is_super_admin: bool, is_organization_admin: bool, organization_id: Uuid) -> AuthUser {
-        AuthUser { id: Uuid::new_v4(), username: "test".to_string(), is_super_admin, is_organization_admin, organization_id, created_at: OffsetDateTime::now_utc() }
+        AuthUser { id: Uuid::new_v4(), username: "test".to_string(), is_super_admin, is_organization_admin, organization_id, created_at: OffsetDateTime::now_utc(), grant: None }
     }
 
     fn test_config() -> Config {

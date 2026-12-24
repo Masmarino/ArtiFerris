@@ -75,6 +75,12 @@ async fn require_readable_repository_access(
     require_repository_access(state, user, repository_organization_id, repository_id, repository_is_public, Role::Read, action).await
 }
 
+/// For the routes that name a repository otherwise than by `{id}`: outside an API token's limit it is missing, public or
+/// not.
+fn require_token_reach(user: &Option<AuthUser>, repository_id: Uuid) -> Result<(), StatusCode> {
+    if user.as_ref().is_none_or(|user| user.reaches(repository_id)) { Ok(()) } else { Err(StatusCode::NOT_FOUND) }
+}
+
 /// Maps `require_repository_access`'s `StatusCode` to the same error bodies every handler
 /// already used for these three outcomes.
 fn repository_access_error(status: StatusCode) -> (StatusCode, Json<ErrorResponse>) {
@@ -301,6 +307,7 @@ async fn list_repositories(
     Ok(Json(
         readable
             .into_iter()
+            .filter(|r| user.reaches(r.repository.id))
             .map(|r| RepositoryView::for_caller(r.repository, RepositoryRoles { effective: Some(r.role), explicit: r.explicit.then_some(r.role) }, &r.owner))
             .collect(),
     ))
@@ -544,6 +551,7 @@ async fn list_my_projects(State(state): State<AppState>, user: AuthUser) -> Resu
         state.permissions.list_for_user(user.id).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.into_iter().collect();
     let mine = org_repos
         .into_iter()
+        .filter(|repo| user.reaches(repo.id))
         .filter_map(|repo| roles.get(&repo.id).map(|role| RepositoryResponse::new(repo, Some(*role), &owner)))
         .collect();
     Ok(Json(mine))
@@ -582,6 +590,7 @@ async fn get_repository_by_owner(
         .ok_or(StatusCode::NOT_FOUND)?;
     // 404 not 403 — same reasoning as get_repository: a caller who can't read this repository
     // shouldn't learn it exists at all.
+    require_token_reach(&user, repo.id)?;
     require_readable_repository_access(&state, user.as_ref(), repo.organization_id, repo.id, repo.is_public, "view repository by owner").await?;
     repository_view(&state, &user, repo).await
 }
@@ -602,6 +611,7 @@ async fn get_repository_by_org(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
+    require_token_reach(&user, repo.id)?;
     require_readable_repository_access(&state, user.as_ref(), repo.organization_id, repo.id, repo.is_public, "view repository by organization").await?;
     repository_view(&state, &user, repo).await
 }

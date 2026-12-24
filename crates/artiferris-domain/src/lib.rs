@@ -14,6 +14,7 @@ pub mod rfc3339;
 pub mod permission;
 pub mod personal_repository;
 pub mod storage;
+pub mod token_scope;
 pub mod sso;
 pub mod user;
 pub mod user_preferences;

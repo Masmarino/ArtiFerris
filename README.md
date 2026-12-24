@@ -49,7 +49,8 @@ Backend Rust en architecture hexagonale, frontend Angular 22 servi par le même 
 **Comptes et accès**
 - Comptes locaux (Argon2), LDAP/Active Directory et OIDC. SAML n'est pas supporté.
 - Double authentification obligatoire (TOTP ou passkey) avec codes de secours.
-- Tokens API personnels ; les admins peuvent lister et révoquer ceux de tous.
+- Tokens API personnels à portées (`packages:read`, `scans:write`…), limités au besoin à certains dépôts, pour npm, Docker
+  et l'API REST ; les admins peuvent lister et révoquer ceux de tous.
 - Droits par dépôt (`read`, `write`, `admin`), invitations par e-mail (l'administrateur ne saisit que l'adresse, l'invité choisit son nom d'utilisateur à l'activation), limitation des connexions échouées.
 
 **Administration**
@@ -211,6 +212,9 @@ une nouvelle saisie.
 - Mots de passe en Argon2 ; MFA obligatoire ; un token distinct et de courte durée pour « mot de passe vérifié, second
   facteur attendu », non interchangeable avec une session.
 - Droits par dépôt vérifiés sur chaque route, pas seulement masqués dans l'interface.
+- Un token API ne dépasse ni ses portées ni les droits de son propriétaire. Gérer les tokens, les mots de passe et les seconds
+  facteurs, ou nommer un administrateur, demande une session. Une route sans portée déclarée est refusée aux tokens. Ceux
+  d'avant les portées gardent npm et Docker, sans l'API REST.
 - Journaux d'audit (365 jours par défaut, `AUDIT_RETENTION_DAYS`, `0` pour tout garder) et de sécurité. Les échecs de
   connexion enregistrent le nom saisi (64 caractères au plus) : un mot de passe collé dans ce champ peut s'y trouver,
   lisible des super-admins.

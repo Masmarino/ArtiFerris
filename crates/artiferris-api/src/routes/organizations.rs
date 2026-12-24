@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::auth_middleware::AuthUser;
 use crate::authz::{require_organization_admin, require_super_admin};
 use crate::dto::{application_error_response, ErrorResponse};
+use crate::route_access::TokenRefusal;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -131,6 +132,9 @@ async fn invite_organization_member(
     Json(body): Json<InviteOrganizationMemberRequest>,
 ) -> Result<(StatusCode, Json<InvitedMemberResponse>), (StatusCode, Json<ErrorResponse>)> {
     require_organization_admin(&user, id).map_err(|status| (status, Json(ErrorResponse::message("forbidden".to_string()))))?;
+    if body.is_organization_admin {
+        user.require_session().map_err(TokenRefusal::into_error)?;
+    }
     // is_super_admin is never read from this request — an org-scoped invite can never grant it.
     let delivery = state
         .invite_user

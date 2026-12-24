@@ -97,7 +97,8 @@
       "password_reset_link_invalid": "Dieser Link zum Zurücksetzen ist ungültig, wurde bereits verwendet oder ist abgelaufen.",
       "own_password_reset": "Ändern Sie Ihr eigenes Passwort unter Mein Konto.",
       "account_not_activated": "Dieses Konto ist noch nicht aktiviert: Senden Sie stattdessen die Einladung erneut.",
-      "password_managed_by_identity_provider": "Diese Organisation meldet sich über ihren Identitätsanbieter an, der ihre Passwörter verwaltet."
+      "password_managed_by_identity_provider": "Diese Organisation meldet sich über ihren Identitätsanbieter an, der ihre Passwörter verwaltet.",
+      "unknown_token_repository": "Eines der gewählten Repositorys existiert nicht mehr oder ist für Sie nicht mehr zugänglich."
     }
   },
   "catalog": {
@@ -379,7 +380,7 @@
   "tokens": {
     "create": {
       "heading": "Neues Token",
-      "description": "Ein Token authentifiziert npm publish und npm install über Ihre .npmrc. Benennen Sie es nach dem Rechner oder Werkzeug, das es verwendet.",
+      "description": "Ein Token ersetzt Ihre Sitzung in einem Programm: npm, Docker, ein Skript, eine CI oder ein Agent. Es darf nur, was seine Berechtigungen erlauben, im Rahmen Ihrer eigenen Rechte.",
       "name": "Name des Tokens",
       "namePlaceholder": "z. B. ci-npm-publish",
       "password": "Passwort (optional)",
@@ -412,7 +413,7 @@
     },
     "empty": {
       "heading": "Keine Token",
-      "message": "Erzeugen Sie eines, um npm-Pakete aus einem Skript, einer CI oder einem anderen Werkzeug zu veröffentlichen oder zu installieren."
+      "message": "Erzeugen Sie eines für npm, Docker, ein Skript, eine CI oder ein anderes Werkzeug."
     },
     "errors": {
       "tooMany": "Zu viele Versuche, versuchen Sie es später erneut.",
@@ -425,12 +426,58 @@
       "heading": "Token widerrufen",
       "confirm": "Widerrufen",
       "label": "Token {{ label }} widerrufen",
-      "message": "Die Werkzeuge und Skripte, die „{{ label }}“ verwenden, können keine Pakete mehr veröffentlichen oder installieren. Ein widerrufenes Token kann nicht reaktiviert werden.",
+      "message": "Die Werkzeuge und Skripte, die „{{ label }}“ verwenden, verlieren sofort den Zugriff. Ein widerrufenes Token kann nicht reaktiviert werden.",
       "done": "Token widerrufen."
     },
     "table": {
       "caption": "API-Token",
       "createdAt": "Erstellt am"
+    },
+    "scopes": {
+      "title": "Berechtigungen",
+      "description": "Wählen Sie, was das Token in jedem Bereich darf. Schreiben schließt Lesen ein.",
+      "noneChosen": "Wählen Sie mindestens eine Berechtigung.",
+      "none": "Keine",
+      "read": "Lesen",
+      "write": "Schreiben",
+      "readOn": "{{ area }}: Lesen",
+      "readWriteOn": "{{ area }}: Lesen und Schreiben",
+      "legacy": "npm und Docker",
+      "limitedTo": "Beschränkt auf: {{ names }}",
+      "deletedRepository": "gelöschtes Repository",
+      "areas": {
+        "packages": {
+          "name": "Pakete",
+          "hint": "npm-Pakete und Docker-Images veröffentlichen, installieren und löschen."
+        },
+        "repositories": {
+          "name": "Repositorys",
+          "hint": "Repositorys, ihre Rechte und Gruppen anlegen und einrichten."
+        },
+        "scans": {
+          "name": "Scans",
+          "hint": "Schwachstellen von Paketen und Images, und Scans starten."
+        },
+        "organizations": {
+          "name": "Organisationen",
+          "hint": "Organisationen, Mitglieder und Benutzer."
+        },
+        "admin": {
+          "name": "Administration",
+          "hint": "Einstellungen der Instanz, Metriken und Audit-Protokoll."
+        }
+      }
+    },
+    "reach": {
+      "title": "Zugängliche Repositorys",
+      "all": "Alle meine Repositorys",
+      "selected": "Bestimmte Repositorys",
+      "hint": "Das Token sieht die anderen Repositorys nicht. Es kann weder Organisationen noch die Administration umfassen.",
+      "loading": "Repositorys werden geladen…",
+      "loadFailed": "Die Repositorys konnten nicht geladen werden.",
+      "empty": "Sie haben auf kein Repository Zugriff.",
+      "noneChosen": "Wählen Sie mindestens ein Repository.",
+      "tooMany": "Wählen Sie höchstens {{ max }} Repositorys."
     }
   },
   "users": {

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use artiferris_domain::docker_registry::{DockerImageName, DockerManifestRepositoryPort};
 use artiferris_domain::package_repository::{PackageRepositoryQueryPort, PackageRepositorySummary, RepositoryFormat, RepositoryType};
 use artiferris_domain::permission::PermissionQueryPort;
+use artiferris_domain::token_scope::TokenGrant;
 use uuid::Uuid;
 
 use crate::error::ApplicationError;
@@ -162,10 +163,11 @@ impl ListDockerRegistryCatalogUseCase {
 
     /// Scoped by organization, since names are only unique per organization. `is_super_admin` and `is_public` bypass as
     /// on every Docker route.
-    pub async fn execute(&self, organization_id: Uuid, user_id: Uuid, is_super_admin: bool) -> Result<Vec<String>, ApplicationError> {
+    /// `grant` is the API token's: a limit on repositories holds here too, public ones included.
+    pub async fn execute(&self, organization_id: Uuid, user_id: Uuid, is_super_admin: bool, grant: &TokenGrant) -> Result<Vec<String>, ApplicationError> {
         // Filtered in the database, not from a full `list_all()`.
         let docker_repos: Vec<_> =
-            self.repositories.list_by_organization(organization_id).await?.into_iter().filter(|r| r.format == RepositoryFormat::Docker).collect();
+            self.repositories.list_by_organization(organization_id).await?.into_iter().filter(|r| r.format == RepositoryFormat::Docker && grant.reaches(r.id)).collect();
         let readable: Vec<_> = if is_super_admin {
             docker_repos
         } else {
@@ -551,7 +553,7 @@ mod tests {
         let permissions = Arc::new(FakePermissions::new(vec![(user_id, in_queried_org, Role::Read), (user_id, in_other_org, Role::Read)]));
         let use_case = ListDockerRegistryCatalogUseCase::new(repositories, permissions, manifests);
 
-        let names = use_case.execute(queried_org, user_id, false).await.unwrap();
+        let names = use_case.execute(queried_org, user_id, false, &TokenGrant::packages()).await.unwrap();
 
         assert_eq!(names, vec!["mine/myimage".to_string()]);
     }
@@ -578,7 +580,7 @@ mod tests {
         let permissions = Arc::new(FakePermissions::new(vec![(user_id, readable_id, Role::Read)]));
         let use_case = ListDockerRegistryCatalogUseCase::new(repositories, permissions, manifests);
 
-        let names = use_case.execute(organization_id, user_id, false).await.unwrap();
+        let names = use_case.execute(organization_id, user_id, false, &TokenGrant::packages()).await.unwrap();
 
         assert_eq!(names, vec!["readable/myimage".to_string()]);
     }
@@ -605,7 +607,7 @@ mod tests {
         let permissions = Arc::new(FakePermissions::new(vec![(user_id, repo_a, Role::Read), (user_id, repo_b, Role::Read)]));
         let use_case = ListDockerRegistryCatalogUseCase::new(repositories, permissions, manifests);
 
-        let names = use_case.execute(organization_id, user_id, false).await.unwrap();
+        let names = use_case.execute(organization_id, user_id, false, &TokenGrant::packages()).await.unwrap();
 
         assert_eq!(names, vec!["alpha/myimage".to_string(), "beta/myimage".to_string()], "the single batched query must attribute each image to its own repository");
     }
@@ -625,7 +627,7 @@ mod tests {
         let permissions = Arc::new(FakePermissions::new(vec![]));
         let use_case = ListDockerRegistryCatalogUseCase::new(repositories, permissions, manifests);
 
-        assert!(use_case.execute(organization_id, Uuid::new_v4(), false).await.unwrap().is_empty());
+        assert!(use_case.execute(organization_id, Uuid::new_v4(), false, &TokenGrant::packages()).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -643,7 +645,7 @@ mod tests {
         let permissions = Arc::new(FakePermissions::new(vec![]));
         let use_case = ListDockerRegistryCatalogUseCase::new(repositories, permissions, manifests);
 
-        let names = use_case.execute(organization_id, Uuid::new_v4(), false).await.unwrap();
+        let names = use_case.execute(organization_id, Uuid::new_v4(), false, &TokenGrant::packages()).await.unwrap();
 
         assert_eq!(names, vec!["public-repo/myimage".to_string()]);
     }
@@ -663,7 +665,7 @@ mod tests {
         let permissions = Arc::new(FakePermissions::new(vec![]));
         let use_case = ListDockerRegistryCatalogUseCase::new(repositories, permissions, manifests);
 
-        let names = use_case.execute(organization_id, Uuid::new_v4(), true).await.unwrap();
+        let names = use_case.execute(organization_id, Uuid::new_v4(), true, &TokenGrant::packages()).await.unwrap();
 
         assert_eq!(names, vec!["private-repo/myimage".to_string()]);
     }
@@ -680,6 +682,6 @@ mod tests {
         permissions.fail_list_for_user = true;
         let use_case = ListDockerRegistryCatalogUseCase::new(repositories, Arc::new(permissions), manifests);
 
-        assert!(use_case.execute(organization_id, Uuid::new_v4(), false).await.is_err(), "a lookup failure must surface as an error, not an empty or partial catalog");
+        assert!(use_case.execute(organization_id, Uuid::new_v4(), false, &TokenGrant::packages()).await.is_err(), "a lookup failure must surface as an error, not an empty or partial catalog");
     }
 }

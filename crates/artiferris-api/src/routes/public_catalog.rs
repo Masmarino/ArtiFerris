@@ -179,7 +179,7 @@ async fn search_readable(
         (Err(e), _) | (_, Err(e)) => return no_store(application_error_response("invalid catalog search", e).into_response()),
     };
     let caller = ReadableRepositoriesCaller { user_id: user.id, organization_id: user.organization_id, is_super_admin: user.is_super_admin, is_organization_admin: user.is_organization_admin };
-    let response = match state.search_readable_catalog.execute(&caller, raw).await {
+    let response = match state.search_readable_catalog.execute(&caller, user.limited_to(), raw).await {
         Ok(result) => Json(SearchResponse {
             items: result
                 .page

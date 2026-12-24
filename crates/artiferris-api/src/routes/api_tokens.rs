@@ -1,13 +1,17 @@
+use std::collections::{HashMap, HashSet};
+
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get};
 use axum::{Json, Router};
 use artiferris_domain::audit::SecurityEvent;
+use artiferris_domain::token_scope::{TokenGrant, TokenScope};
 use time::OffsetDateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth_middleware::AuthUser;
+use crate::authz::effective_repository_role;
 use crate::dto::{application_error_response, ErrorResponse};
 use crate::state::AppState;
 
@@ -23,14 +27,56 @@ struct TokenResponse {
     created_at: OffsetDateTime,
     #[serde(with = "artiferris_domain::rfc3339::option")]
     last_used_at: Option<OffsetDateTime>,
+    #[serde(flatten)]
+    grant: TokenGrantResponse,
+}
+
+/// What a token may do, as shown to its owner and to administrators.
+#[derive(Serialize)]
+pub struct TokenGrantResponse {
+    /// `null` for a token from before scopes: npm and Docker with its owner's rights, no REST API.
+    scopes: Option<Vec<String>>,
+    /// `null` when the token is not limited to some repositories.
+    repositories: Option<Vec<TokenRepositoryResponse>>,
+}
+
+#[derive(Serialize)]
+struct TokenRepositoryResponse {
+    id: Uuid,
+    /// `null` once the repository is deleted.
+    name: Option<String>,
+}
+
+impl TokenGrantResponse {
+    pub fn new(grant: &TokenGrant, names: &HashMap<Uuid, String>) -> Self {
+        Self {
+            scopes: grant.stored_scopes(),
+            repositories: grant.repositories().map(|ids| ids.iter().map(|id| TokenRepositoryResponse { id: *id, name: names.get(id).cloned() }).collect()),
+        }
+    }
+}
+
+fn internal_error() -> (StatusCode, Json<ErrorResponse>) {
+    (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse::message("internal error".to_string())))
+}
+
+/// The names of the repositories these grants are limited to; no query when none is.
+pub async fn granted_repository_names(state: &AppState, grants: impl Iterator<Item = &TokenGrant>) -> Result<HashMap<Uuid, String>, (StatusCode, Json<ErrorResponse>)> {
+    let ids: HashSet<Uuid> = grants.filter_map(TokenGrant::repositories).flatten().copied().collect();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let repositories = state.repositories.list_all().await.map_err(|_| internal_error())?;
+    Ok(repositories.into_iter().filter(|repository| ids.contains(&repository.id)).map(|repository| (repository.id, repository.name)).collect())
 }
 
 async fn list_tokens(State(state): State<AppState>, user: AuthUser) -> Result<Json<Vec<TokenResponse>>, (StatusCode, Json<ErrorResponse>)> {
     let tokens = state.list_api_tokens.execute(user.id).await.map_err(|e| application_error_response("failed to list api tokens", e))?;
+    let names = granted_repository_names(&state, tokens.iter().map(|t| &t.grant)).await?;
     Ok(Json(
         tokens
             .into_iter()
-            .map(|t| TokenResponse { id: t.id, label: t.label, created_at: t.created_at, last_used_at: t.last_used_at })
+            .map(|t| TokenResponse { id: t.id, label: t.label, created_at: t.created_at, last_used_at: t.last_used_at, grant: TokenGrantResponse::new(&t.grant, &names) })
             .collect(),
     ))
 }
@@ -40,6 +86,10 @@ struct CreateTokenRequest {
     label: String,
     /// Without it the token lasts 7 days instead of 365, and an SSO account has no password to give.
     current_password: Option<String>,
+    /// `area:level`, see `artiferris_domain::token_scope`. Left out: `packages:write`, enough for npm and Docker.
+    scopes: Option<Vec<String>>,
+    /// Limits the token to these repositories. Left out: every repository its owner can reach.
+    repository_ids: Option<Vec<Uuid>>,
 }
 
 #[derive(Serialize)]
@@ -58,12 +108,13 @@ async fn create_token(
         return Err((StatusCode::BAD_REQUEST, Json(ErrorResponse::message("label must not be empty".to_string()))));
     }
     let label = body.label.trim();
+    let grant = requested_grant(&state, &user, body.scopes, body.repository_ids).await?;
     let created = match body.current_password.as_deref() {
         Some(password) => {
             confirm_password(&state, &user, password).await?;
-            state.create_api_token.execute_reauthenticated(user.id, label).await
+            state.create_api_token.execute_reauthenticated(user.id, label, grant).await
         }
-        None => state.create_api_token.execute(user.id, label).await,
+        None => state.create_api_token.execute(user.id, label, grant).await,
     };
     let (id, token) = created.map_err(|e| application_error_response("failed to create api token", e))?;
     crate::state::record_security_event(
@@ -73,6 +124,21 @@ async fn create_token(
     )
     .await;
     Ok((StatusCode::CREATED, Json(CreateTokenResponse { id, token })))
+}
+
+async fn requested_grant(state: &AppState, user: &AuthUser, scopes: Option<Vec<String>>, repository_ids: Option<Vec<Uuid>>) -> Result<TokenGrant, (StatusCode, Json<ErrorResponse>)> {
+    let scopes = scopes.unwrap_or_else(|| vec![TokenScope::PACKAGES_WRITE.to_string()]);
+    let grant = TokenGrant::requested(&scopes, repository_ids, user.is_super_admin || user.is_organization_admin)
+        .map_err(|e| application_error_response("invalid token scopes", e.into()))?;
+    // Checked now so a mistake does not make a token that opens nothing; the owner's rights apply again at each use.
+    for id in grant.repositories().unwrap_or_default() {
+        // A super-admin has a role on any id, so the repository's existence is its own check.
+        let exists = state.repositories.find_by_id(*id).await.map_err(|_| internal_error())?.is_some();
+        if !exists || effective_repository_role(state, user, *id).await.map_err(|_| internal_error())?.is_none() {
+            return Err((StatusCode::BAD_REQUEST, Json(ErrorResponse::coded("unknown_token_repository", format!("repository not found: {id}")))));
+        }
+    }
+    Ok(grant)
 }
 
 /// Shares the password-management throttle, so a stolen session can't use this to guess the password either.

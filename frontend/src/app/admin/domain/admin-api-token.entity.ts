@@ -1,4 +1,6 @@
-export interface AdminApiToken {
+import { TokenGrant } from '../../tokens/domain/api-token.entity'
+
+export interface AdminApiToken extends TokenGrant {
   id: string
   user_id: string
   username: string

@@ -3,6 +3,13 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideHttpClient } from '@angular/common/http'
 import { HttpApiTokenAdapter } from './http-api-token.adapter'
 
+const LAPTOP = {
+  label: 'laptop',
+  scopes: ['packages:write'],
+  repositoryIds: null,
+  currentPassword: null,
+}
+
 describe('HttpApiTokenAdapter', () => {
   function setup() {
     TestBed.configureTestingModule({
@@ -33,13 +40,13 @@ describe('HttpApiTokenAdapter', () => {
   it('creates a token and surfaces the one-time plaintext value', () => {
     const { adapter, httpMock } = setup()
 
-    adapter.create('laptop').subscribe((result) => {
+    adapter.create(LAPTOP).subscribe((result) => {
       expect(result.token).toBe('hgr_secret')
     })
 
     const req = httpMock.expectOne('/api/tokens')
     expect(req.request.method).toBe('POST')
-    expect(req.request.body).toEqual({ label: 'laptop' })
+    expect(req.request.body).toEqual({ label: 'laptop', scopes: ['packages:write'] })
     req.flush({ id: '1', token: 'hgr_secret' })
     httpMock.verify()
   })
@@ -47,10 +54,14 @@ describe('HttpApiTokenAdapter', () => {
   it('sends the current password only when there is one, for a long-lived token', () => {
     const { adapter, httpMock } = setup()
 
-    adapter.create('laptop', 's3cret!').subscribe()
+    adapter.create({ ...LAPTOP, currentPassword: 's3cret!' }).subscribe()
 
     const req = httpMock.expectOne('/api/tokens')
-    expect(req.request.body).toEqual({ label: 'laptop', current_password: 's3cret!' })
+    expect(req.request.body).toEqual({
+      label: 'laptop',
+      scopes: ['packages:write'],
+      current_password: 's3cret!',
+    })
     req.flush({ id: '1', token: 'hgr_secret' })
     httpMock.verify()
   })
@@ -58,10 +69,21 @@ describe('HttpApiTokenAdapter', () => {
   it('leaves current_password out for an empty password', () => {
     const { adapter, httpMock } = setup()
 
-    adapter.create('laptop', '').subscribe()
+    adapter.create({ ...LAPTOP, currentPassword: '' }).subscribe()
 
     const req = httpMock.expectOne('/api/tokens')
-    expect(req.request.body).toEqual({ label: 'laptop' })
+    expect(req.request.body).toEqual({ label: 'laptop', scopes: ['packages:write'] })
+    req.flush({ id: '1', token: 'hgr_secret' })
+    httpMock.verify()
+  })
+
+  it('sends the repositories a token is limited to', () => {
+    const { adapter, httpMock } = setup()
+
+    adapter.create({ ...LAPTOP, repositoryIds: ['r1', 'r2'] }).subscribe()
+
+    const req = httpMock.expectOne('/api/tokens')
+    expect(req.request.body.repository_ids).toEqual(['r1', 'r2'])
     req.flush({ id: '1', token: 'hgr_secret' })
     httpMock.verify()
   })

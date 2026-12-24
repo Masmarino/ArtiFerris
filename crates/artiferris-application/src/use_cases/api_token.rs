@@ -3,20 +3,45 @@ use std::sync::Arc;
 use base64::Engine;
 use time::OffsetDateTime;
 use artiferris_domain::api_token::{ApiToken, ApiTokenRepositoryPort};
+use artiferris_domain::error::DomainError;
+use artiferris_domain::token_scope::TokenGrant;
+use artiferris_domain::user::{User, UserRepositoryPort};
 use rand::Rng;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::error::ApplicationError;
 
+/// What identifies an API token in an `Authorization` header, ahead of any lookup. A session JWT never starts with it.
+pub const API_TOKEN_PREFIX: &str = "hgr_";
+
 pub fn generate_api_token() -> String {
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
-    format!("hgr_{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
+    format!("{API_TOKEN_PREFIX}{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
 }
 
 pub fn hash_api_token(plaintext: &str) -> String {
     hex::encode(Sha256::digest(plaintext.as_bytes()))
+}
+
+/// How stale a token's `last_used_at` may get before a request bothers to write it again.
+const LAST_USED_REFRESH: time::Duration = time::Duration::minutes(1);
+
+/// The token behind `plaintext` and its owner, `None` if it opens nothing: unknown, revoked, expired, or older than the
+/// owner's last password change. Shared by the REST API and npm, so a revocation means the same to both.
+pub async fn authenticate_api_token(tokens: &dyn ApiTokenRepositoryPort, users: &dyn UserRepositoryPort, plaintext: &str) -> Result<Option<(ApiToken, User)>, DomainError> {
+    let Some(token) = tokens.find_by_hash(&hash_api_token(plaintext)).await?.filter(ApiToken::is_active) else { return Ok(None) };
+    let Some(user) = users.find_by_id(token.user_id).await? else { return Ok(None) };
+    if token.created_at < user.tokens_valid_after {
+        return Ok(None);
+    }
+    // Only after every validity check, and at most once a minute, so parallel installs do not all write one row.
+    let now = OffsetDateTime::now_utc();
+    if token.last_used_at.is_none_or(|last| now - last >= LAST_USED_REFRESH) {
+        let _ = tokens.touch_last_used_at(token.id, now).await;
+    }
+    Ok(Some((token, user)))
 }
 
 /// For a caller who just re-entered their password.
@@ -37,16 +62,16 @@ impl CreateApiTokenUseCase {
 
     /// A 7-day token for a caller authenticated by a session alone. Returns `(token_id, plaintext_token)`; the
     /// plaintext is only available here.
-    pub async fn execute(&self, user_id: Uuid, label: &str) -> Result<(Uuid, String), ApplicationError> {
-        self.create(user_id, label, SESSION_ONLY_API_TOKEN_TTL).await
+    pub async fn execute(&self, user_id: Uuid, label: &str, grant: TokenGrant) -> Result<(Uuid, String), ApplicationError> {
+        self.create(user_id, label, grant, SESSION_ONLY_API_TOKEN_TTL).await
     }
 
     /// A 365-day token. Only for a caller that has just checked the user's password (`ConfirmPasswordUseCase`).
-    pub async fn execute_reauthenticated(&self, user_id: Uuid, label: &str) -> Result<(Uuid, String), ApplicationError> {
-        self.create(user_id, label, REAUTHENTICATED_API_TOKEN_TTL).await
+    pub async fn execute_reauthenticated(&self, user_id: Uuid, label: &str, grant: TokenGrant) -> Result<(Uuid, String), ApplicationError> {
+        self.create(user_id, label, grant, REAUTHENTICATED_API_TOKEN_TTL).await
     }
 
-    async fn create(&self, user_id: Uuid, label: &str, ttl: time::Duration) -> Result<(Uuid, String), ApplicationError> {
+    async fn create(&self, user_id: Uuid, label: &str, grant: TokenGrant, ttl: time::Duration) -> Result<(Uuid, String), ApplicationError> {
         if label.chars().count() > MAX_API_TOKEN_LABEL_LEN {
             return Err(ApplicationError::ApiTokenLabelTooLong);
         }
@@ -64,6 +89,7 @@ impl CreateApiTokenUseCase {
             last_used_at: None,
             revoked_at: None,
             expires_at: Some(now + ttl),
+            grant,
         };
         self.tokens.insert(&token).await?;
         Ok((token.id, plaintext))
@@ -173,7 +199,7 @@ mod tests {
         let tokens = Arc::new(FakeTokens::new());
         let use_case = CreateApiTokenUseCase::new(tokens.clone());
         let user_id = Uuid::new_v4();
-        let (id, plaintext) = use_case.execute(user_id, "my laptop").await.unwrap();
+        let (id, plaintext) = use_case.execute(user_id, "my laptop", TokenGrant::packages()).await.unwrap();
 
         let stored = tokens.list_for_user(user_id).await.unwrap();
         assert_eq!(stored.len(), 1);
@@ -188,7 +214,7 @@ mod tests {
         let tokens = Arc::new(FakeTokens::new());
         let use_case = CreateApiTokenUseCase::new(tokens.clone());
         let user_id = Uuid::new_v4();
-        let (id, _) = use_case.execute(user_id, "my laptop").await.unwrap();
+        let (id, _) = use_case.execute(user_id, "my laptop", TokenGrant::packages()).await.unwrap();
 
         let stored = tokens.list_for_user(user_id).await.unwrap();
         let token = stored.iter().find(|t| t.id == id).unwrap();
@@ -201,7 +227,7 @@ mod tests {
         let tokens = Arc::new(FakeTokens::new());
         let create = CreateApiTokenUseCase::new(tokens.clone());
         let owner = Uuid::new_v4();
-        let (id, _) = create.execute(owner, "laptop").await.unwrap();
+        let (id, _) = create.execute(owner, "laptop", TokenGrant::packages()).await.unwrap();
 
         let revoke = RevokeApiTokenUseCase::new(tokens.clone());
         let err = revoke.execute(id, Uuid::new_v4()).await.unwrap_err(); // different user_id
@@ -225,7 +251,7 @@ mod tests {
         let use_case = CreateApiTokenUseCase::new(tokens.clone());
         let user_id = Uuid::new_v4();
 
-        use_case.execute(user_id, "laptop").await.unwrap();
+        use_case.execute(user_id, "laptop", TokenGrant::packages()).await.unwrap();
 
         let expires_at = tokens.list_for_user(user_id).await.unwrap()[0].expires_at.unwrap();
         assert!(expires_at <= OffsetDateTime::now_utc() + time::Duration::days(7) + time::Duration::minutes(1));
@@ -238,7 +264,7 @@ mod tests {
         let use_case = CreateApiTokenUseCase::new(tokens.clone());
         let user_id = Uuid::new_v4();
 
-        use_case.execute_reauthenticated(user_id, "ci").await.unwrap();
+        use_case.execute_reauthenticated(user_id, "ci", TokenGrant::packages()).await.unwrap();
 
         let expires_at = tokens.list_for_user(user_id).await.unwrap()[0].expires_at.unwrap();
         assert!(expires_at > OffsetDateTime::now_utc() + time::Duration::days(364));
@@ -249,7 +275,7 @@ mod tests {
         let tokens = Arc::new(FakeTokens::new());
         let use_case = CreateApiTokenUseCase::new(tokens.clone());
 
-        let err = use_case.execute(Uuid::new_v4(), &"x".repeat(MAX_API_TOKEN_LABEL_LEN + 1)).await.unwrap_err();
+        let err = use_case.execute(Uuid::new_v4(), &"x".repeat(MAX_API_TOKEN_LABEL_LEN + 1), TokenGrant::packages()).await.unwrap_err();
 
         assert!(matches!(err, ApplicationError::ApiTokenLabelTooLong));
     }
@@ -261,14 +287,14 @@ mod tests {
         let user_id = Uuid::new_v4();
         let mut first_id = None;
         for i in 0..MAX_ACTIVE_API_TOKENS_PER_USER {
-            let (id, _) = use_case.execute(user_id, &format!("token {i}")).await.unwrap();
+            let (id, _) = use_case.execute(user_id, &format!("token {i}"), TokenGrant::packages()).await.unwrap();
             first_id.get_or_insert(id);
         }
 
-        let err = use_case.execute(user_id, "one too many").await.unwrap_err();
+        let err = use_case.execute(user_id, "one too many", TokenGrant::packages()).await.unwrap_err();
         assert!(matches!(err, ApplicationError::ApiTokenLimitReached));
 
         RevokeApiTokenUseCase::new(tokens.clone()).execute(first_id.unwrap(), user_id).await.unwrap();
-        use_case.execute(user_id, "fits again").await.unwrap();
+        use_case.execute(user_id, "fits again", TokenGrant::packages()).await.unwrap();
     }
 }

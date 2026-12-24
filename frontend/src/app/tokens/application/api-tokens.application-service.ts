@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core'
 import { Observable } from 'rxjs'
-import { ApiToken, CreatedApiToken } from '../domain/api-token.entity'
+import { ApiToken, CreatedApiToken, NewApiToken } from '../domain/api-token.entity'
 import { API_TOKEN_PORT } from './api-token.port'
 
 @Injectable({ providedIn: 'root' })
@@ -11,8 +11,8 @@ export class ApiTokensApplicationService {
     return this.port.list()
   }
 
-  create(label: string, currentPassword: string | null = null): Observable<CreatedApiToken> {
-    return this.port.create(label, currentPassword)
+  create(token: NewApiToken): Observable<CreatedApiToken> {
+    return this.port.create(token)
   }
 
   revoke(id: string): Observable<void> {
