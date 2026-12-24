@@ -1,4 +1,9 @@
-import { moduleMetadata, type Meta, type StoryObj } from '@storybook/angular-vite'
+import {
+  componentWrapperDecorator,
+  moduleMetadata,
+  type Meta,
+  type StoryObj,
+} from '@storybook/angular-vite'
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { of } from 'rxjs'
@@ -318,5 +323,31 @@ export const SmtpTab: Story = {
       expect(within(panel).getByLabelText('Hôte SMTP')).toHaveValue('smtp.acme.test'),
     )
     expect(smtpDetail.smtp.get).toHaveBeenCalledWith('org-acme')
+  },
+}
+
+// The page stacks by its own width, so a phone-wide frame shows the phone layout.
+export const StackedOnAPhone: Story = {
+  decorators: [
+    fakeDetailServices().decorator,
+    componentWrapperDecorator((story) => `<div style="max-width: 358px">${story}</div>`),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const panel = await openTab(canvas, 'Jetons API')
+    const revoke = await within(panel).findByRole('button', { name: 'Révoquer' })
+    const list = canvasElement.querySelector('.organizations-page__list')!.getBoundingClientRect()
+    const detail = canvasElement.querySelector('.organizations-page__detail')!
+    expect(detail.getBoundingClientRect().top).toBeGreaterThanOrEqual(list.bottom)
+    expect(detail.getBoundingClientRect().width).toBe(list.width)
+
+    // The table is wider than the frame: its card scrolls to the last column, the page does not.
+    const card = revoke.closest('.gbt-card')!
+    expect(card.scrollWidth).toBeGreaterThan(card.clientWidth)
+    expect(detail.scrollWidth).toBe(detail.clientWidth)
+    card.scrollLeft = card.scrollWidth
+    expect(revoke.getBoundingClientRect().right).toBeLessThanOrEqual(
+      card.getBoundingClientRect().right,
+    )
   },
 }
