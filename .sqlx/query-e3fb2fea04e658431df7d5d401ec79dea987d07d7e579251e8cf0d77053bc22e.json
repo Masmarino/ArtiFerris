@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.predicate_type, a.bundle FROM npm_version_attestations a JOIN npm_package_versions v ON v.id = a.version_id WHERE v.npm_package_id = $1 AND v.version = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "predicate_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "npm_version_attestations",
+            "name": "predicate_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "bundle",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "npm_version_attestations",
+            "name": "bundle"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "e3fb2fea04e658431df7d5d401ec79dea987d07d7e579251e8cf0d77053bc22e"
+}

@@ -54,7 +54,7 @@ async fn get_metadata(
         .ok_or_else(|| (StatusCode::NOT_FOUND, Json(json!({ "error": "package not found" }))))?;
 
     let base = request_base_url(&state, &headers, &repository)?;
-    Ok(Json(rewrite_tarball_urls(document, &base, &package)))
+    Ok(Json(rewrite_urls(document, &base, &package)))
 }
 
 async fn get_tarball(
@@ -115,7 +115,7 @@ async fn get_metadata_personal(
         .ok_or_else(|| (StatusCode::NOT_FOUND, Json(json!({ "error": "package not found" }))))?;
 
     let base = request_base_url(&state, &headers, &format!("u/{username}/{repo_name}", repo_name = repo.name))?;
-    Ok(Json(rewrite_tarball_urls(document, &base, &package)))
+    Ok(Json(rewrite_urls(document, &base, &package)))
 }
 
 async fn get_tarball_personal(
@@ -189,7 +189,7 @@ fn request_base_url(state: &NpmState, headers: &HeaderMap, repository: &str) -> 
     Ok(format!("{}://{host}/npm/{repository}", state.public_scheme))
 }
 
-fn rewrite_tarball_urls(mut document: serde_json::Value, base: &str, package: &str) -> serde_json::Value {
+fn rewrite_urls(mut document: serde_json::Value, base: &str, package: &str) -> serde_json::Value {
     let unscoped = unscoped_name(package);
     // `package` is already percent-decoded, so a scoped name has a literal `/` — re-encode it as `%2f` or the advertised tarball URL 404s.
     let encoded_package = package.replace('/', "%2f");
@@ -200,6 +200,10 @@ fn rewrite_tarball_urls(mut document: serde_json::Value, base: &str, package: &s
                     "tarball".to_string(),
                     serde_json::Value::String(format!("{base}/{encoded_package}/-/{unscoped}-{version}.tgz")),
                 );
+                // A document cached by a proxy already carries its upstream's URL.
+                if let Some(attestations) = dist.get_mut("attestations").and_then(|a| a.as_object_mut()) {
+                    attestations.entry("url").or_insert_with(|| json!(format!("{base}/-/npm/v1/attestations/{encoded_package}@{version}")));
+                }
             }
         }
     }
@@ -431,7 +435,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), &[], user_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), None, &[], user_id)
             .await
             .unwrap();
 
@@ -554,7 +558,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"cross-org-replay-tarball-bytes"), &[], acme_user_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"cross-org-replay-tarball-bytes"), None, &[], acme_user_id)
             .await
             .unwrap();
 
@@ -627,7 +631,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), &[], user_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), None, &[], user_id)
             .await
             .unwrap();
 
@@ -766,7 +770,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), &[], alice_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), None, &[], alice_id)
             .await
             .unwrap();
 
@@ -803,7 +807,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), &[], alice_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), None, &[], alice_id)
             .await
             .unwrap();
 
@@ -850,7 +854,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), &[], alice_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), None, &[], alice_id)
             .await
             .unwrap();
 
@@ -902,7 +906,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), &[], user_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), None, &[], user_id)
             .await
             .unwrap();
 
@@ -956,7 +960,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), &[], user_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), None, &[], user_id)
             .await
             .unwrap();
 
@@ -990,7 +994,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), &[], alice_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), None, &[], alice_id)
             .await
             .unwrap();
 
@@ -1027,7 +1031,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), &[], alice_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), None, &[], alice_id)
             .await
             .unwrap();
 
@@ -1060,7 +1064,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), &[], user_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), None, &[], user_id)
             .await
             .unwrap();
 
@@ -1100,7 +1104,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), &[], alice_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), None, &[], alice_id)
             .await
             .unwrap();
 
@@ -1148,7 +1152,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), &[], user_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), None, &[], user_id)
             .await
             .unwrap();
 
@@ -1198,7 +1202,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), &[], user_id)
+            .execute(repo_id, &package_name, &version, json!({ "name": "acme-widget", "version": "1.0.0" }), Bytes::from_static(b"acme-tarball-bytes"), None, &[], user_id)
             .await
             .unwrap();
 
@@ -1280,6 +1284,7 @@ mod tests {
                 &NpmVersion::parse("1.0.0").unwrap(),
                 json!({ "name": "secret-widget", "version": "1.0.0" }),
                 Bytes::from_static(b"secret-widget-tarball-bytes"),
+                None,
                 &[],
                 owner_id,
             )
@@ -1400,7 +1405,7 @@ mod tests {
         let version = NpmVersion::parse("1.0.0").unwrap();
         state
             .publish
-            .execute(member_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-group-tarball-bytes"), &[], alice_id)
+            .execute(member_id, &package_name, &version, json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"personal-group-tarball-bytes"), None, &[], alice_id)
             .await
             .unwrap();
 
@@ -1459,7 +1464,7 @@ mod tests {
         let alice_id = seed_named_user_with_active_token(&pool, PUBLIC_ORGANIZATION_ID, "alice", "alice-token").await;
         let repo_id = create_personal_project(&pool, alice_id, "my-lib").await;
         let package_name = NpmPackageName::parse("my-lib").unwrap();
-        state.publish.execute(repo_id, &package_name, &NpmVersion::parse("1.0.0").unwrap(), json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"bytes"), &[], alice_id).await.unwrap();
+        state.publish.execute(repo_id, &package_name, &NpmVersion::parse("1.0.0").unwrap(), json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"bytes"), None, &[], alice_id).await.unwrap();
         let app = crate::router(state);
 
         let response = app
@@ -1497,7 +1502,7 @@ mod tests {
         let alice_id = seed_named_user_with_active_token(&pool, PUBLIC_ORGANIZATION_ID, "alice", "alice-token").await;
         let repo_id = create_personal_project(&pool, alice_id, "my-lib").await;
         let package_name = NpmPackageName::parse("my-lib").unwrap();
-        state.publish.execute(repo_id, &package_name, &NpmVersion::parse("1.0.0").unwrap(), json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"bytes"), &[], alice_id).await.unwrap();
+        state.publish.execute(repo_id, &package_name, &NpmVersion::parse("1.0.0").unwrap(), json!({ "name": "my-lib", "version": "1.0.0" }), Bytes::from_static(b"bytes"), None, &[], alice_id).await.unwrap();
         let app = crate::router(state);
 
         for (peer, forwarded_for) in clients {
@@ -1543,7 +1548,7 @@ mod tests {
         let alice_id = seed_named_user_with_active_token(&pool, PUBLIC_ORGANIZATION_ID, "alice", "alice-token").await;
         let repo_id = create_personal_project(&pool, alice_id, "my-lib").await;
         let name = NpmPackageName::parse("my-lib").unwrap();
-        state.publish.execute(repo_id, &name, &NpmVersion::parse("1.0.0").unwrap(), json!({}), Bytes::from_static(b"bytes"), &[], alice_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &NpmVersion::parse("1.0.0").unwrap(), json!({}), Bytes::from_static(b"bytes"), None, &[], alice_id).await.unwrap();
         let app = crate::router(state);
 
         let response = app

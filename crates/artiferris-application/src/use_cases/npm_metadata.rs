@@ -1,8 +1,8 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use time::{Duration, OffsetDateTime};
-use artiferris_domain::npm_package::{NpmDistTag, NpmPackageName, NpmPackageRepositoryPort, NpmPackageVersion};
+use artiferris_domain::npm_package::{NpmDistTag, NpmPackageName, NpmPackageRepositoryPort, NpmPackageVersion, NpmProvenance, NpmVersion};
 use artiferris_domain::npm_remote::RemoteNpmRegistryPort;
 use artiferris_domain::package_repository::{PackageRepositoryQueryPort, PackageRepositorySummary};
 use serde_json::json;
@@ -42,7 +42,41 @@ impl GetNpmPackageMetadataUseCase {
             return Ok(None);
         }
         let dist_tags = self.packages.list_dist_tags(package.id).await?;
-        Ok(Some(build_metadata_document(name, versions, &dist_tags)))
+        let provenance_types = self.packages.list_provenance_types(package.id).await?;
+        Ok(Some(build_metadata_document(name, versions, &dist_tags, &provenance_types)))
+    }
+
+    /// The provenance a version was published with, looked up through the same repositories as `execute`. A proxy has none.
+    pub async fn provenance<'a, FAuthorize, FutAuthorize>(
+        &'a self,
+        repository_id: Uuid,
+        name: &'a NpmPackageName,
+        version: &'a NpmVersion,
+        authorize_member: FAuthorize,
+    ) -> Result<Option<NpmProvenance>, ApplicationError>
+    where
+        FAuthorize: Fn(&PackageRepositorySummary) -> FutAuthorize + Clone + Send + 'a,
+        FutAuthorize: std::future::Future<Output = bool> + Send + 'a,
+    {
+        // `Some(None)` is a member that holds the version without a provenance: it ends the search, or the bundle of
+        // another member's namesake would be served for it.
+        let found = resolve_in_group(
+            &self.repositories,
+            repository_id,
+            HashSet::new(),
+            move |repository_id| async move {
+                let Some(package) = self.packages.find_package(repository_id, name).await? else { return Ok(None) };
+                if self.packages.find_version(package.id, version).await?.is_none() {
+                    return Ok(None);
+                }
+                Ok(Some(self.packages.find_provenance(package.id, version).await?))
+            },
+            |_, _| async { Ok(None) },
+            || ApplicationError::NpmPackageNotFound,
+            authorize_member,
+        )
+        .await?;
+        Ok(found.flatten())
     }
 
     /// `authorize_member` is the caller's read policy for every group member descended into; the top-level repository
@@ -117,14 +151,19 @@ impl GetNpmPackageMetadataUseCase {
     }
 }
 
-fn build_metadata_document(name: &NpmPackageName, versions: Vec<NpmPackageVersion>, dist_tags: &[NpmDistTag]) -> serde_json::Value {
+/// `dist.attestations` is left without its `url`, as `dist` is without its `tarball`: the route knows the address.
+fn build_metadata_document(name: &NpmPackageName, versions: Vec<NpmPackageVersion>, dist_tags: &[NpmDistTag], provenance_types: &HashMap<Uuid, String>) -> serde_json::Value {
     let mut versions_doc = serde_json::Map::new();
     for v in versions {
         let mut manifest = v.manifest;
         if let Some(obj) = manifest.as_object_mut() {
             obj.insert("name".to_string(), json!(name.as_str()));
             obj.insert("version".to_string(), json!(v.version.as_str()));
-            obj.insert("dist".to_string(), json!({ "shasum": v.shasum, "integrity": v.integrity }));
+            let mut dist = json!({ "shasum": v.shasum, "integrity": v.integrity });
+            if let Some(predicate_type) = provenance_types.get(&v.id) {
+                dist["attestations"] = json!({ "provenance": { "predicateType": predicate_type } });
+            }
+            obj.insert("dist".to_string(), dist);
             if v.deprecated {
                 if let Some(message) = &v.deprecated_message {
                     obj.insert("deprecated".to_string(), json!(message));
@@ -283,6 +322,65 @@ mod tests {
         );
         let doc = use_case.execute_hosted(Uuid::new_v4(), &NpmPackageName::parse("missing").unwrap()).await.unwrap();
         assert!(doc.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_group_serves_the_provenance_of_the_member_that_holds_the_version_and_no_other() {
+        let packages = Arc::new(FakePackages::new());
+        let repositories = Arc::new(FakeRepositories::new());
+        let (first, second, group) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        for (id, repo_type, group_members) in [(first, RepositoryType::Hosted, vec![]), (second, RepositoryType::Hosted, vec![]), (group, RepositoryType::Group, vec![first, second])] {
+            repositories.insert(PackageRepositorySummary {
+                id,
+                organization_id: Uuid::new_v4(),
+                name: id.to_string(),
+                format: RepositoryFormat::Npm,
+                repo_type,
+                remote_url: None,
+                remote_username: None,
+                remote_password: None,
+                quota_bytes: None,
+                retention_keep_last_n: None,
+                is_public: false,
+                group_members,
+            });
+        }
+        let name = NpmPackageName::parse("left-pad").unwrap();
+        let provenance = NpmProvenance { predicate_type: "https://slsa.dev/provenance/v1".to_string(), bundle: json!({ "from": "second" }) };
+        // Both members hold 1.0.0, only the second one's has a provenance; only the second one holds 2.0.0.
+        for (repository_id, version, provenance) in [(first, "1.0.0", None), (second, "1.0.0", Some(&provenance)), (second, "2.0.0", Some(&provenance))] {
+            let package = artiferris_domain::npm_package::NpmPackage {
+                id: Uuid::new_v4(),
+                package_repository_id: repository_id,
+                name: name.clone(),
+                created_at: OffsetDateTime::now_utc(),
+                updated_at: OffsetDateTime::now_utc(),
+                metadata_fetched_at: None,
+                cached_metadata: None,
+            };
+            let version = NpmPackageVersion {
+                id: Uuid::new_v4(),
+                npm_package_id: package.id,
+                version: NpmVersion::parse(version).unwrap(),
+                manifest: json!({}),
+                shasum: "abc".to_string(),
+                integrity: "sha512-abc".to_string(),
+                tarball_storage_key: "key".to_string(),
+                tarball_size_bytes: 1,
+                deprecated: false,
+                deprecated_message: None,
+                published_by: None,
+                published_at: OffsetDateTime::now_utc(),
+                origin: artiferris_domain::npm_package::NpmPackageOrigin::Local,
+            };
+            packages.publish_version(&package, &version, provenance, &[]).await.unwrap();
+        }
+        let use_case = GetNpmPackageMetadataUseCase::new(packages, repositories, Arc::new(FakeRemoteRegistry::new()));
+        let (v1, v2) = (NpmVersion::parse("1.0.0").unwrap(), NpmVersion::parse("2.0.0").unwrap());
+
+        assert_eq!(use_case.provenance(group, &name, &v1, |_| async { true }).await.unwrap(), None, "the group serves the first member's 1.0.0");
+        assert_eq!(use_case.provenance(group, &name, &v2, |_| async { true }).await.unwrap(), Some(provenance));
+        assert_eq!(use_case.provenance(group, &name, &v2, |_| async { false }).await.unwrap(), None, "a member the caller cannot read stays unreachable");
     }
 
     /// `timeout` so a regression (removing the visited-set guard) fails fast instead of hanging.

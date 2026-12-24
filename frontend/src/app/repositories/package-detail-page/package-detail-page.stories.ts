@@ -27,6 +27,7 @@ const NPM_DETAILS: NpmPackageDetails = {
       deprecated: false,
       deprecated_message: null,
       shasum: 'abc',
+      provenance: { status: 'unverified', predicate_type: 'https://slsa.dev/provenance/v1' },
     },
     {
       version: '1.1.0',
@@ -35,6 +36,7 @@ const NPM_DETAILS: NpmPackageDetails = {
       deprecated: true,
       deprecated_message: 'Use 1.2.0 instead.',
       shasum: 'def',
+      provenance: null,
     },
   ],
   truncated: false,
@@ -662,6 +664,7 @@ const manyVersions = Array.from({ length: 25 }, (_, i) => ({
   deprecated: false,
   deprecated_message: null,
   shasum: `sha-${i}`,
+  provenance: null,
 }))
 export const PaginatedVersionHistory: Story = {
   decorators: [

@@ -75,6 +75,14 @@ export interface NpmVersionDetail {
   deprecated: boolean
   deprecated_message: string | null
   shasum: string
+  /** Set when the version was published with a provenance. */
+  provenance: NpmProvenance | null
+}
+
+export interface NpmProvenance {
+  /** The server does not verify signatures yet, so this is the only status. */
+  status: 'unverified'
+  predicate_type: string
 }
 
 export interface NpmDistTagDetail {

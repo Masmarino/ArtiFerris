@@ -18,6 +18,8 @@ pub struct NpmVersionDetail {
     pub deprecated: bool,
     pub deprecated_message: Option<String>,
     pub shasum: String,
+    /// The predicate type of the provenance the version was published with, whose signature was not verified.
+    pub provenance_predicate_type: Option<String>,
 }
 
 pub struct NpmDistTagDetail {
@@ -65,6 +67,7 @@ impl GetNpmPackageDetailsUseCase {
             None => None,
         };
         let downloads_7d = self.download_stats.downloads_last_7_days(repository_id, RepositoryFormat::Npm, name.as_str()).await?;
+        let mut provenance_types = self.packages.list_provenance_types(package.id).await?;
         let truncated = versions.len() > MAX_VERSIONS_IN_DETAILS;
         Ok(Some(NpmPackageDetails {
             name: name.as_str().to_string(),
@@ -81,6 +84,7 @@ impl GetNpmPackageDetailsUseCase {
                     deprecated: v.deprecated,
                     deprecated_message: v.deprecated_message,
                     shasum: v.shasum,
+                    provenance_predicate_type: provenance_types.remove(&v.id),
                 })
                 .collect(),
             dist_tags: dist_tags.into_iter().map(|t| NpmDistTagDetail { tag: t.tag, version: t.version.as_str() }).collect(),

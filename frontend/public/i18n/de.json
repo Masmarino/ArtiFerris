@@ -53,6 +53,7 @@
       "package_version_exists": "Diese Paketversion existiert bereits und kann nicht erneut veröffentlicht werden.",
       "npm_package_not_found": "Paket nicht gefunden.",
       "invalid_npm_payload": "Ungültiges npm-Tarball oder -Manifest.",
+      "invalid_npm_provenance": "Ungültiger Provenienznachweis.",
       "docker_blob_already_exists": "Ein Blob mit diesem Digest existiert bereits.",
       "docker_blob_not_found": "Blob nicht gefunden.",
       "docker_manifest_not_found": "Manifest nicht gefunden.",
@@ -849,6 +850,10 @@
     "deprecatedLabel": "Veraltet: {{ reason }}",
     "noReason": "kein Grund angegeben",
     "deprecated": "veraltet",
+    "provenance": {
+      "unverified": "Provenienz nicht geprüft",
+      "unverifiedHint": "Diese Version wurde mit einem Provenienznachweis veröffentlicht. ArtiFerris bewahrt ihn auf und stellt ihn bereit, hat seine Signatur aber nicht geprüft."
+    },
     "pageOf": "Seite {{ page }} von {{ total }}",
     "tags_one": "{{ count }} Tag",
     "tags_other": "{{ count }} Tags",

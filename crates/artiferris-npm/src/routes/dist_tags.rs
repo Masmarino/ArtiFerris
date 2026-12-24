@@ -322,7 +322,7 @@ mod tests {
 
         let name = NpmPackageName::parse("widget").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
-        state.publish.execute(repo_id, &name, &version, json!({ "name": "widget", "version": "1.0.0" }), Bytes::from_static(b"tarball-bytes"), &[], user_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &version, json!({ "name": "widget", "version": "1.0.0" }), Bytes::from_static(b"tarball-bytes"), None, &[], user_id).await.unwrap();
 
         (dir, state, repo_id, repo_name, user_id)
     }
@@ -513,7 +513,7 @@ mod tests {
 
         let name = NpmPackageName::parse("widget").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
-        state.publish.execute(repo_id, &name, &version, json!({ "name": "widget", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), &[], alice_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &version, json!({ "name": "widget", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), None, &[], alice_id).await.unwrap();
 
         let app = crate::router(state.clone());
         let response = put_personal_dist_tag(app, "alice", "widget", "beta", "1.0.0", "alice-token").await;
@@ -532,7 +532,7 @@ mod tests {
 
         let name = NpmPackageName::parse("widget").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
-        state.publish.execute(repo_id, &name, &version, json!({ "name": "widget", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), &[], alice_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &version, json!({ "name": "widget", "version": "1.0.0" }), Bytes::from_static(b"personal-tarball-bytes"), None, &[], alice_id).await.unwrap();
 
         let other_id = Uuid::new_v4();
         create_org(&state, other_id, "other-corp").await;
@@ -558,7 +558,7 @@ mod tests {
         seed_named_user_with_active_token(&pool, PUBLIC_ORGANIZATION_ID, "mallory", "mallory-token").await;
         let repo_id = create_personal_project(&pool, alice_id, "my-lib").await;
         let name = NpmPackageName::parse("widget").unwrap();
-        state.publish.execute(repo_id, &name, &NpmVersion::parse("1.0.0").unwrap(), json!({}), Bytes::from_static(b"bytes"), &[], alice_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &NpmVersion::parse("1.0.0").unwrap(), json!({}), Bytes::from_static(b"bytes"), None, &[], alice_id).await.unwrap();
         let app = crate::router(state);
         let list = |token: &'static str| {
             Request::builder().uri("/u/alice/my-lib/-/package/widget/dist-tags").header(axum::http::header::AUTHORIZATION, format!("Bearer {token}")).body(Body::empty()).unwrap()
@@ -581,7 +581,7 @@ mod tests {
         seed_named_user_with_active_token(&pool, PUBLIC_ORGANIZATION_ID, "mallory", "mallory-token").await;
         let repo_id = create_personal_project(&pool, alice_id, "my-lib").await;
         let name = NpmPackageName::parse("widget").unwrap();
-        state.publish.execute(repo_id, &name, &NpmVersion::parse("1.0.0").unwrap(), json!({}), Bytes::from_static(b"bytes"), &[], alice_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &NpmVersion::parse("1.0.0").unwrap(), json!({}), Bytes::from_static(b"bytes"), None, &[], alice_id).await.unwrap();
         let app = crate::router(state);
 
         let bad_tag = app

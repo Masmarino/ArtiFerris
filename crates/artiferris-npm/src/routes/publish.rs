@@ -53,6 +53,7 @@ struct PublishDocument {
 
 #[derive(Deserialize)]
 struct Attachment {
+    /// Base64 for a tarball, plain JSON for a provenance bundle.
     data: String,
 }
 
@@ -136,11 +137,6 @@ async fn publish_to_repository(
     }
 
     // A plain `npm publish` carries one version and its one tarball, and they must agree.
-    let mut attachments = doc.attachments.into_iter();
-    let (attachment_name, attachment) = match (attachments.next(), attachments.next()) {
-        (Some(only), None) => only,
-        _ => return Err(bad_request("a publish document must carry exactly one tarball")),
-    };
     let mut versions = doc.versions.into_iter();
     let (version_str, manifest) = match (versions.next(), versions.next()) {
         (Some(only), None) => only,
@@ -156,10 +152,23 @@ async fn publish_to_repository(
     if manifest.get("version").is_some_and(|claimed| claimed.as_str() != Some(version_str.as_str())) {
         return Err(bad_request("the version in the manifest does not match its key"));
     }
-    let expected_names = [format!("{}-{version_str}.tgz", name.as_str()), format!("{}-{version_str}.tgz", name.local_name())];
-    if !expected_names.contains(&attachment_name) {
-        return Err(bad_request("the tarball's file name does not match the package and version"));
+    // `--provenance` adds a Sigstore bundle. Anything else is refused rather than dropped in silence.
+    let file_names = |extension: &str| [format!("{}-{version_str}.{extension}", name.as_str()), format!("{}-{version_str}.{extension}", name.local_name())];
+    let (tarball_names, bundle_names) = (file_names("tgz"), file_names("sigstore"));
+    let (mut tarball, mut bundle) = (None, None);
+    for (file_name, attachment) in doc.attachments {
+        let slot = if tarball_names.contains(&file_name) {
+            &mut tarball
+        } else if bundle_names.contains(&file_name) {
+            &mut bundle
+        } else {
+            return Err(bad_request("a publish document may only carry the version's tarball and its .sigstore provenance, named after the package and version"));
+        };
+        if slot.replace(attachment.data).is_some() {
+            return Err(bad_request("a publish document must carry exactly one tarball, and at most one provenance"));
+        }
     }
+    let tarball = tarball.ok_or_else(|| bad_request("a publish document must carry exactly one tarball"))?;
     // The tags the publisher asked for (`--tag`) are the ones pointing at this version.
     let mut dist_tags: Vec<String> = doc.dist_tags.iter().filter(|(_, tagged)| tagged.as_str() == version_str).map(|(tag, _)| tag.clone()).collect();
     if !doc.dist_tags.is_empty() && dist_tags.is_empty() {
@@ -168,10 +177,10 @@ async fn publish_to_repository(
     dist_tags.sort();
 
     let tarball_bytes = base64::engine::general_purpose::STANDARD
-        .decode(&attachment.data)
+        .decode(&tarball)
         .map_err(|_| bad_request("invalid base64 tarball data"))?;
 
-    state.publish.execute(repository_id, name, &version, manifest, bytes::Bytes::from(tarball_bytes), &dist_tags, user_id).await.map_err(npm_error_response)?;
+    state.publish.execute(repository_id, name, &version, manifest, bytes::Bytes::from(tarball_bytes), bundle.as_deref(), &dist_tags, user_id).await.map_err(npm_error_response)?;
 
     // Fire-and-forget. Errors are swallowed and a busy scanner skips it; the manual rescan is the way to recover.
     let scan = state.scan_dependency_tree.clone();
@@ -436,7 +445,7 @@ mod tests {
         seed_permission(pool, user_id, repo_id, "write").await;
         let name = NpmPackageName::parse("widget").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
-        state.publish.execute(repo_id, &name, &version, json!({ "name": "widget", "version": "1.0.0" }), Bytes::from_static(b"real-tarball"), &[], user_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &version, json!({ "name": "widget", "version": "1.0.0" }), Bytes::from_static(b"real-tarball"), None, &[], user_id).await.unwrap();
 
         crate::router(state.clone())
             .oneshot(
@@ -486,7 +495,7 @@ mod tests {
 
         let name = NpmPackageName::parse("widget").unwrap();
         let version = NpmVersion::parse("1.0.0").unwrap();
-        state.publish.execute(repo_id, &name, &version, json!({ "name": "widget", "version": "1.0.0" }), Bytes::from_static(b"real-tarball"), &[], user_id).await.unwrap();
+        state.publish.execute(repo_id, &name, &version, json!({ "name": "widget", "version": "1.0.0" }), Bytes::from_static(b"real-tarball"), None, &[], user_id).await.unwrap();
 
         // Real `npm deprecate` PUTs the packument back with a `deprecated` message and NO `_attachments` key.
         let doc = json!({ "versions": { "1.0.0": { "name": "widget", "version": "1.0.0", "deprecated": "use widget2 instead" } } });
@@ -1050,6 +1059,124 @@ mod tests {
 
         let name = NpmPackageName::parse("widget").unwrap();
         assert!(f.state.metadata.execute_hosted(f.repo_id, &name).await.unwrap().is_none(), "no partial publish");
+    }
+
+    /// What npm sends for `--provenance`, about `subject` and the bytes of `widget_document`.
+    fn provenance_bundle(subject: &str) -> serde_json::Value {
+        // The sha512 of `tarball-bytes`.
+        const DIGEST: &str = "df5189e92c86f9d141183c90075c7c107add496fc5611c9be261dd6486974e67bd5a8a0981608298aa077bbd0f813aef8acee805f9f0e562d6069f0a563e7da0";
+        let statement = json!({ "subject": [{ "name": subject, "digest": { "sha512": DIGEST } }], "predicateType": "https://slsa.dev/provenance/v1" });
+        json!({
+            "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+            "dsseEnvelope": { "payload": base64::engine::general_purpose::STANDARD.encode(statement.to_string()), "signatures": [{ "sig": "c2ln", "keyid": "" }] },
+        })
+    }
+
+    fn widget_document_with_provenance(version: &str, bundle: &serde_json::Value) -> serde_json::Value {
+        let mut document = widget_document(version);
+        document["_attachments"][format!("widget-{version}.sigstore")] = json!({ "content_type": bundle["mediaType"], "data": bundle.to_string() });
+        document
+    }
+
+    async fn get_json(fixture: &Fixture, uri: &str, token: Option<&str>) -> (StatusCode, serde_json::Value) {
+        let response = fixture.app.clone().oneshot(request("GET", uri, token, Body::empty())).await.unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap_or_default())
+    }
+
+    #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
+    async fn a_provenance_is_kept_with_its_version_and_served_where_the_metadata_says(pool: PgPool) {
+        let f = fixture(&pool).await;
+        let bundle = provenance_bundle("pkg:npm/widget@1.0.0");
+        assert_eq!(publish_document(&f, "writer-token", widget_document_with_provenance("1.0.0", &bundle)).await, StatusCode::CREATED);
+        assert_eq!(publish_document(&f, "writer-token", widget_document("1.0.1")).await, StatusCode::CREATED);
+
+        let (_, metadata) = get_json(&f, &format!("/{}/widget", f.repo_name), Some("reader-token")).await;
+        let path = format!("/{}/-/npm/v1/attestations/widget@1.0.0", f.repo_name);
+        assert_eq!(
+            metadata["versions"]["1.0.0"]["dist"]["attestations"],
+            json!({ "url": format!("http://acme.artiferris.localhost/npm{path}"), "provenance": { "predicateType": "https://slsa.dev/provenance/v1" } })
+        );
+        assert!(metadata["versions"]["1.0.1"]["dist"].get("attestations").is_none());
+
+        let (status, served) = get_json(&f, &path, Some("reader-token")).await;
+        assert_eq!((status, served), (StatusCode::OK, json!({ "attestations": [{ "predicateType": "https://slsa.dev/provenance/v1", "bundle": bundle }] })));
+
+        for (uri, token, expected) in [
+            (path.as_str(), None, StatusCode::NOT_FOUND),
+            (&path, Some("nobody-token"), StatusCode::FORBIDDEN),
+            (&path.replace("1.0.0", "1.0.1"), Some("reader-token"), StatusCode::NOT_FOUND),
+            (&path.replace("1.0.0", "9.0.0"), Some("reader-token"), StatusCode::NOT_FOUND),
+            (&path.replace("@1.0.0", ""), Some("reader-token"), StatusCode::BAD_REQUEST),
+        ] {
+            assert_eq!(get_json(&f, uri, token).await.0, expected, "{uri} as {token:?}");
+        }
+    }
+
+    #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
+    async fn a_publish_with_an_unusable_provenance_or_an_unknown_attachment_stores_nothing(pool: PgPool) {
+        let f = fixture(&pool).await;
+        let good = provenance_bundle("pkg:npm/widget@1.0.0");
+        let renamed = |name: &str| {
+            let mut document = widget_document("1.0.0");
+            document["_attachments"][name] = json!({ "data": good.to_string() });
+            document
+        };
+        let bundle_alone = {
+            let mut document = widget_document_with_provenance("1.0.0", &good);
+            document["_attachments"].as_object_mut().unwrap().remove("widget-1.0.0.tgz");
+            document
+        };
+        for (what, document) in [
+            ("a bundle about another version", widget_document_with_provenance("1.0.0", &provenance_bundle("pkg:npm/widget@2.0.0"))),
+            ("a bundle that is not one", widget_document_with_provenance("1.0.0", &json!({}))),
+            ("a bundle named after another version", renamed("widget-2.0.0.sigstore")),
+            ("another kind of attachment", renamed("widget-1.0.0.sbom")),
+            ("a bundle without a tarball", bundle_alone),
+        ] {
+            assert_eq!(publish_document(&f, "writer-token", document).await, StatusCode::BAD_REQUEST, "{what}");
+        }
+        let name = NpmPackageName::parse("widget").unwrap();
+        assert!(f.state.metadata.execute_hosted(f.repo_id, &name).await.unwrap().is_none(), "no partial publish");
+    }
+
+    #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
+    async fn visibility_is_the_repositorys_and_is_told_only_to_its_readers(pool: PgPool) {
+        let f = fixture(&pool).await;
+        let uri = format!("/{}/-/package/not-published-yet/visibility", f.repo_name);
+        assert_eq!(get_json(&f, &uri, Some("reader-token")).await, (StatusCode::OK, json!({ "public": false })));
+        assert_eq!(get_json(&f, &uri, Some("nobody-token")).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(get_json(&f, &uri, None).await.0, StatusCode::NOT_FOUND);
+
+        sqlx::query("UPDATE package_repository_projections SET is_public = true WHERE id = $1").bind(f.repo_id).execute(&pool).await.unwrap();
+        assert_eq!(get_json(&f, &uri, None).await, (StatusCode::OK, json!({ "public": true })));
+    }
+
+    #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
+    async fn the_owner_of_a_personal_project_gets_the_same_provenance_routes(pool: PgPool) {
+        let f = fixture(&pool).await;
+        let alice = seed_named_user_with_active_token(&pool, PUBLIC_ORGANIZATION_ID, "alice", "alice-token").await;
+        create_personal_project(&pool, alice, "my-lib").await;
+        let bundle = provenance_bundle("pkg:npm/%40acme/widget@1.0.0");
+        let document = json!({
+            "name": "@acme/widget",
+            "versions": { "1.0.0": { "name": "@acme/widget", "version": "1.0.0" } },
+            "_attachments": {
+                "@acme/widget-1.0.0.tgz": { "data": base64::engine::general_purpose::STANDARD.encode(b"tarball-bytes") },
+                "@acme/widget-1.0.0.sigstore": { "data": bundle.to_string() },
+            },
+        });
+        let put = f.app.clone().oneshot(request("PUT", "/u/alice/my-lib/@acme%2fwidget", Some("alice-token"), Body::from(document.to_string()))).await.unwrap();
+        assert_eq!(put.status(), StatusCode::CREATED);
+
+        let (_, metadata) = get_json(&f, "/u/alice/my-lib/@acme%2fwidget", Some("alice-token")).await;
+        let url = metadata["versions"]["1.0.0"]["dist"]["attestations"]["url"].as_str().unwrap().to_string();
+        let path = url.strip_prefix("http://acme.artiferris.localhost/npm").unwrap();
+        assert_eq!(path, "/u/alice/my-lib/-/npm/v1/attestations/@acme%2fwidget@1.0.0");
+        assert_eq!(get_json(&f, path, Some("alice-token")).await.1["attestations"][0]["bundle"], bundle);
+        assert_eq!(get_json(&f, path, Some("reader-token")).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(get_json(&f, "/u/alice/my-lib/-/package/@acme%2fwidget/visibility", Some("alice-token")).await.1, json!({ "public": false }));
     }
 
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use time::OffsetDateTime;
 use semver::Version;
@@ -171,6 +173,13 @@ pub struct NpmPackageVersionSummary {
     pub published_at: OffsetDateTime,
 }
 
+/// The Sigstore bundle a version was published with. It speaks of that version's tarball, but its signature is unverified.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NpmProvenance {
+    pub predicate_type: String,
+    pub bundle: serde_json::Value,
+}
+
 #[derive(Debug, Clone)]
 pub struct NpmDistTag {
     pub npm_package_id: Uuid,
@@ -238,11 +247,16 @@ pub trait NpmPackageRepositoryPort: Send + Sync {
     async fn insert_version(&self, version: &NpmPackageVersion) -> Result<(), DomainError>;
 
     /// A publish, in one transaction under a lock on the package row (created here if it doesn't exist yet): inserts the version
-    /// and points each of `dist_tags` at it. `version.npm_package_id` is replaced by the row's id, which is returned. Fails with
+    /// with its `provenance` and points each of `dist_tags` at it. `version.npm_package_id` is replaced by the row's id, which is returned. Fails with
     /// `NpmVersionAlreadyExists` if the version (build metadata aside) exists or was unpublished before, with `NpmPackageLimit` if
     /// the package is at `MAX_VERSIONS_PER_PACKAGE` or `MAX_MANIFEST_BYTES_PER_PACKAGE`, and with `CommitFailed` if the outcome of
     /// the commit is unknown; any other error means nothing was written.
-    async fn publish_version(&self, package: &NpmPackage, version: &NpmPackageVersion, dist_tags: &[String]) -> Result<Uuid, DomainError>;
+    async fn publish_version(&self, package: &NpmPackage, version: &NpmPackageVersion, provenance: Option<&NpmProvenance>, dist_tags: &[String]) -> Result<Uuid, DomainError>;
+
+    async fn find_provenance(&self, npm_package_id: Uuid, version: &NpmVersion) -> Result<Option<NpmProvenance>, DomainError>;
+
+    /// The predicate type of every version of the package that has a provenance, by version id.
+    async fn list_provenance_types(&self, npm_package_id: Uuid) -> Result<HashMap<Uuid, String>, DomainError>;
 
     /// An unpublish, in one transaction under the same package lock as `publish_version`: remembers the version as unpublished,
     /// deletes it and the dist-tags pointing at it, and deletes the package if that was its last version.

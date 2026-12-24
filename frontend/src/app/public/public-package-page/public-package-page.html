@@ -56,7 +56,12 @@
             <tbody>
               @for (version of details.versions; track version.version) {
                 <tr>
-                  <td>{{ version.version }}</td>
+                  <td>
+                    {{ version.version }}
+                    @if (version.provenance) {
+                      <app-provenance-badge />
+                    }
+                  </td>
                   <td>{{ version.published_at | date: 'short' }}</td>
                   <td>{{ version.size_bytes | formatBytes }}</td>
                 </tr>

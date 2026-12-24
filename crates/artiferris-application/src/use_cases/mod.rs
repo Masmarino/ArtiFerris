@@ -3,6 +3,7 @@ pub mod branding;
 pub mod api_token;
 pub mod npm_download;
 pub mod npm_metadata;
+pub(crate) mod npm_provenance;
 pub mod npm_publish;
 pub mod npm_unpublish;
 pub mod npm_deprecate;

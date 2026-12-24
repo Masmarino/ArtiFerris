@@ -19,6 +19,11 @@ versions suivent [SemVer](https://semver.org/lang/fr/). Chaque section sert de t
     d'être ignoré.
   - **Retour à une version antérieure** : elle ignore les portées, et un jeton restreint y retrouve tous les droits de son
     propriétaire sur npm et Docker. Révoquez d'abord les jetons restreints.
+- **`npm publish --provenance` et `--provenance-file`** (#232), jusqu'ici refusés avec une erreur 400. L'attestation Sigstore
+  est conservée avec la version et servie aux clients npm (`dist.attestations`). ArtiFerris contrôle qu'elle porte sur ce
+  paquet, cette version et ce tarball, mais ne vérifie pas encore sa signature : la page du paquet affiche « Provenance non
+  vérifiée ». Une attestation inutilisable ou toute autre pièce jointe fait refuser la publication.
+  - **En cas de retour à une version antérieure**, les attestations restent en base mais ne sont plus servies.
 
 ### Modifié
 

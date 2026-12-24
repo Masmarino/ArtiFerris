@@ -53,6 +53,7 @@
       "package_version_exists": "Questa versione del pacchetto esiste già e non può essere ripubblicata.",
       "npm_package_not_found": "Pacchetto non trovato.",
       "invalid_npm_payload": "Tarball o manifest npm non valido.",
+      "invalid_npm_provenance": "Provenienza non valida.",
       "docker_blob_already_exists": "Esiste già un blob con questo digest.",
       "docker_blob_not_found": "Blob non trovato.",
       "docker_manifest_not_found": "Manifest non trovato.",
@@ -849,6 +850,10 @@
     "deprecatedLabel": "Obsoleta: {{ reason }}",
     "noReason": "nessun motivo fornito",
     "deprecated": "obsoleta",
+    "provenance": {
+      "unverified": "Provenienza non verificata",
+      "unverifiedHint": "Questa versione è stata pubblicata con una provenienza. ArtiFerris la conserva e la serve, ma non ne ha verificato la firma."
+    },
     "pageOf": "Pagina {{ page }} di {{ total }}",
     "tags_one": "{{ count }} tag",
     "tags_other": "{{ count }} tag",

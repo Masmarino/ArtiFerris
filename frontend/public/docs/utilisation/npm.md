@@ -23,6 +23,23 @@ npm publish
 À chaque publication, ArtiFerris audite les dépendances du paquet. Un paquet a au plus 5 000 versions et 32 Mio de
 manifestes.
 
+### Avec une provenance
+
+```sh
+npm publish --provenance
+```
+
+Depuis GitHub Actions ou GitLab CI, npm joint à la version une provenance : une attestation Sigstore qui relie le paquet à
+son dépôt source et à la pipeline qui l'a construit. `--provenance-file` envoie une attestation déjà produite. ArtiFerris la
+conserve avec la version et la sert aux clients npm, qui peuvent la vérifier.
+
+> **Attention** : ArtiFerris contrôle que l'attestation porte bien sur ce paquet, cette version et ce tarball, mais **ne
+> vérifie pas sa signature**. La page du paquet affiche donc « Provenance non vérifiée ».
+
+npm inscrit la provenance dans un journal **public** (Rekor), avec le nom du paquet, du dépôt source et de la pipeline. Il la
+refuse donc pour un dépôt ArtiFerris privé. `--access public` lève ce refus : ne l'utilisez pas si ces noms doivent rester
+privés.
+
 ## Installer
 
 ```sh

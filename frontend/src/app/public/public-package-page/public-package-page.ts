@@ -25,6 +25,7 @@ import { publicRepositoryBasePath, resolvePublicRepository } from '../public-rep
 import { formatSelectedCount, formatWeeklyDownloads } from '../../shared/format'
 import { FormatBytesPipe } from '../../shared/format-bytes.pipe'
 import { CopyableCommand } from '../../shared/copyable-command/copyable-command'
+import { ProvenanceBadge } from '../../repositories/provenance-badge/provenance-badge'
 import { ReadmeView } from '../../shared/readme-view/readme-view'
 import { overloadMessage } from '../../shared/api-error'
 import {
@@ -53,6 +54,7 @@ const PAGE_SIZE = 20
     FormatBytesPipe,
     FormsModule,
     PublicLayout,
+    ProvenanceBadge,
     ReadmeView,
     RouterLink,
     Select,

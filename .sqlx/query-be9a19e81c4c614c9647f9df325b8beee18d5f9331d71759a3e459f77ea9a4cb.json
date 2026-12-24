@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO npm_version_attestations (version_id, predicate_type, bundle) VALUES ($1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "be9a19e81c4c614c9647f9df325b8beee18d5f9331d71759a3e459f77ea9a4cb"
+}

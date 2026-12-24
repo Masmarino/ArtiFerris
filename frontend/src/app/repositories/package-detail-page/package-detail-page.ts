@@ -43,6 +43,7 @@ import { ConfirmService } from '../../shared/confirm.service'
 import { ToastService } from '../../shared/toast.service'
 import { overloadMessage } from '../../shared/api-error'
 import { CopyableCommand } from '../../shared/copyable-command/copyable-command'
+import { ProvenanceBadge } from '../provenance-badge/provenance-badge'
 import { ReadmeView } from '../../shared/readme-view/readme-view'
 import { dockerPullCommand, npmInstallCommand, preferredTag } from '../domain/install-commands'
 import { PageHeading } from '../../shared/page-heading/page-heading'
@@ -69,6 +70,7 @@ class ShortDigestPipe implements PipeTransform {
     Card,
     CopyableCommand,
     EmptyState,
+    ProvenanceBadge,
     ReadmeView,
     Select,
     Spinner,
