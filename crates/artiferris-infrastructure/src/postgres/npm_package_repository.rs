@@ -320,6 +320,20 @@ impl NpmPackageRepositoryPort for PostgresNpmPackageRepository {
         rows.into_iter().map(VersionSummaryRow::into_domain).collect()
     }
 
+    async fn find_version_by_id(&self, id: Uuid) -> Result<Option<NpmPackageVersion>, DomainError> {
+        let row = sqlx::query_as!(
+            VersionRow,
+            "SELECT id, npm_package_id, version, manifest, shasum, integrity, tarball_storage_key, tarball_size_bytes, \
+                    deprecated, deprecated_message, published_by, published_at, origin \
+             FROM npm_package_versions WHERE id = $1",
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .infra_err()?;
+        row.map(VersionRow::into_domain).transpose()
+    }
+
     async fn find_version(&self, npm_package_id: Uuid, version: &NpmVersion) -> Result<Option<NpmPackageVersion>, DomainError> {
         let row = sqlx::query_as!(
             VersionRow,

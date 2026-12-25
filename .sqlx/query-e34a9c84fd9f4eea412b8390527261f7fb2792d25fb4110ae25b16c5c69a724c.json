@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM npm_dependency_audits WHERE npm_package_version_id = $1 AND id NOT IN (SELECT id FROM npm_dependency_audits WHERE npm_package_version_id = $1 ORDER BY scanned_at DESC, id LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e34a9c84fd9f4eea412b8390527261f7fb2792d25fb4110ae25b16c5c69a724c"
+}

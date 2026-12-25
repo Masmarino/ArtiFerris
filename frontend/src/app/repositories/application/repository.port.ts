@@ -11,6 +11,7 @@ import {
   RepositoryPackages,
   RepositorySummary,
   RepositoryType,
+  ScanReport,
 } from '../domain/repository.entity'
 
 export interface RepositoryPort {
@@ -61,13 +62,13 @@ export interface RepositoryPort {
     id: string,
     name: string,
     version: string,
-  ): Observable<NpmDependencyAuditResult | null>
+  ): Observable<ScanReport<NpmDependencyAuditResult>>
 
   scanDependencyTree(
     id: string,
     name: string,
     version: string,
-  ): Observable<NpmDependencyAuditResult>
+  ): Observable<ScanReport<NpmDependencyAuditResult>>
 
   dockerImageDetails(id: string, imageName: string): Observable<DockerImageDetails>
 
@@ -79,9 +80,13 @@ export interface RepositoryPort {
     id: string,
     imageName: string,
     tag: string,
-  ): Observable<DockerImageScanResult | null>
+  ): Observable<ScanReport<DockerImageScanResult>>
 
-  scanDockerImage(id: string, imageName: string, tag: string): Observable<DockerImageScanResult>
+  scanDockerImage(
+    id: string,
+    imageName: string,
+    tag: string,
+  ): Observable<ScanReport<DockerImageScanResult>>
 }
 
 export const REPOSITORY_PORT = new InjectionToken<RepositoryPort>('RepositoryPort')

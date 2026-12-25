@@ -4,6 +4,7 @@ import { provideHttpClient } from '@angular/common/http'
 import { provideRouter } from '@angular/router'
 import { PackageTree } from './package-tree'
 import { repositoryProviders } from '../infrastructure/repository.providers'
+import { SCANNED } from '../domain/scan.fixtures'
 
 function render(repositoryId: string, basePath?: string[]) {
   TestBed.configureTestingModule({
@@ -66,6 +67,7 @@ describe('PackageTree', () => {
               deprecated: false,
             },
           ],
+          scan: SCANNED,
           vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
         },
       ],
@@ -92,6 +94,7 @@ describe('PackageTree', () => {
               deprecated: false,
             },
           ],
+          scan: SCANNED,
           vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
         },
       ],
@@ -117,6 +120,7 @@ describe('PackageTree', () => {
               deprecated: false,
             },
           ],
+          scan: SCANNED,
           vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
         },
       ],
@@ -142,6 +146,7 @@ describe('PackageTree', () => {
               deprecated: false,
             },
           ],
+          scan: SCANNED,
           vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
         },
       ],
@@ -160,6 +165,7 @@ describe('PackageTree', () => {
         {
           image_name: 'my-app',
           tags: ['latest'],
+          scan: SCANNED,
           vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
         },
       ],
@@ -178,6 +184,7 @@ describe('PackageTree', () => {
         {
           image_name: 'my-app',
           tags: ['latest'],
+          scan: SCANNED,
           vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
         },
       ],
@@ -196,6 +203,7 @@ describe('PackageTree', () => {
         {
           image_name: 'my-app',
           tags: ['latest'],
+          scan: SCANNED,
           vulnerability_summary: { critical: 1, high: 2, medium: 0, low: 0 },
         },
       ],
@@ -228,6 +236,7 @@ describe('PackageTree', () => {
               deprecated: false,
             },
           ],
+          scan: SCANNED,
           vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
         },
       ],
@@ -263,9 +272,16 @@ describe('PackageTree', () => {
             name: 'busy',
             versions: versions(200),
             truncated: true,
+            scan: SCANNED,
             vulnerability_summary: summary,
           },
-          { name: 'calm', versions: versions(2), truncated: false, vulnerability_summary: summary },
+          {
+            name: 'calm',
+            versions: versions(2),
+            truncated: false,
+            scan: SCANNED,
+            vulnerability_summary: summary,
+          },
         ],
       })
       fixture.detectChanges()
@@ -282,12 +298,14 @@ describe('PackageTree', () => {
             image_name: 'busy',
             tags: Array.from({ length: 100 }, (_, i) => `t${i}`),
             truncated: true,
+            scan: SCANNED,
             vulnerability_summary: summary,
           },
           {
             image_name: 'calm',
             tags: ['latest'],
             truncated: false,
+            scan: SCANNED,
             vulnerability_summary: summary,
           },
         ],
@@ -312,6 +330,7 @@ describe('PackageTree', () => {
     const npmPackage = (name: string) => ({
       name,
       versions: [],
+      scan: SCANNED,
       vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
     })
     const rows = (fixture: { nativeElement: HTMLElement }) =>
@@ -355,6 +374,7 @@ describe('PackageTree', () => {
       const image = (name: string) => ({
         image_name: name,
         tags: ['latest'],
+        scan: SCANNED,
         vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
       })
       httpMock

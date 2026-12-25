@@ -16,7 +16,7 @@ import { Icon } from '@masmarino/gabarit/icon'
 import { Spinner } from '@masmarino/gabarit/spinner'
 import { RepositoriesService } from '../application/repositories.service'
 import { RepositoryPackages } from '../domain/repository.entity'
-import { VulnerabilitySummaryBadge } from '../vulnerability-summary/vulnerability-summary'
+import { ScanStatusBadge } from '../scan-status/scan-status'
 
 function mergePages(current: RepositoryPackages, page: RepositoryPackages): RepositoryPackages {
   if (current.format === 'npm' && page.format === 'npm') {
@@ -39,15 +39,7 @@ function mergePages(current: RepositoryPackages, page: RepositoryPackages): Repo
 @Component({
   selector: 'app-package-tree',
   standalone: true,
-  imports: [
-    TranslocoPipe,
-    Button,
-    EmptyState,
-    Icon,
-    RouterLink,
-    Spinner,
-    VulnerabilitySummaryBadge,
-  ],
+  imports: [TranslocoPipe, Button, EmptyState, Icon, RouterLink, Spinner, ScanStatusBadge],
   templateUrl: './package-tree.html',
   styleUrl: './package-tree.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -34,6 +34,16 @@ nœud.
 | `AUDIT_RETENTION_DAYS` | `365` | La durée du journal d'audit ; `0` garde tout. |
 | `RUST_LOG` | | Le filtre des journaux, par exemple `info`. |
 
+## Réanalyse des vulnérabilités
+
+Un super-administrateur règle l'intervalle dans **Administration**, **Organisations**, l'organisation publique, onglet
+**Paramètres** : 24 heures par défaut, 720 au plus, `0` pour désactiver. Le réglage vaut pour toute l'instance. Les plus anciennes analyses passent d'abord ; les dépôts
+proxy ne sont pas concernés.
+
+Les analyses attendent dans une file en base, commune aux instances du serveur. Chaque instance mène deux analyses npm et deux
+scans d'images à la fois. Les scans d'images téléchargent la base de vulnérabilités de Trivy : sans accès à Internet, ils
+passent en échec avec la raison « base de vulnérabilités injoignable ».
+
 ## Rotation de la clé
 
 `SECRETS_ENCRYPTION_KEY_PREVIOUS` et `SECRETS_REENCRYPT_LEGACY` servent à changer la clé de chiffrement : voir

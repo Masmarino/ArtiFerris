@@ -2,6 +2,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use time::OffsetDateTime;
+use artiferris_domain::artifact_scan::ScanTarget;
+use artiferris_domain::download_stats::{DownloadRecorderPort, NoopDownloadRecorder};
 use artiferris_domain::npm_package::{NpmPackageName, NpmPackageOrigin, NpmPackageRepositoryPort, NpmPackageVersion, NpmVersion};
 use artiferris_domain::npm_remote::RemoteNpmRegistryPort;
 use artiferris_domain::package_repository::{PackageRepositoryQueryPort, PackageRepositorySummary};
@@ -25,6 +27,7 @@ pub struct DownloadNpmTarballUseCase {
     /// One fetch per (repository, package, version) at a time; the others wait for it and read the result.
     fills: KeyedLocks<(Uuid, String, String)>,
     fill_slots: tokio::sync::Semaphore,
+    pulls: Arc<dyn DownloadRecorderPort>,
 }
 
 /// What a fetch from the upstream came to.
@@ -41,7 +44,13 @@ impl DownloadNpmTarballUseCase {
         remote: Arc<dyn RemoteNpmRegistryPort>,
         repositories: Arc<dyn PackageRepositoryQueryPort>,
     ) -> Self {
-        Self { packages, storage, remote, repositories, fills: KeyedLocks::new(), fill_slots: tokio::sync::Semaphore::new(MAX_CONCURRENT_PROXY_FILLS) }
+        Self { packages, storage, remote, repositories, fills: KeyedLocks::new(), fill_slots: tokio::sync::Semaphore::new(MAX_CONCURRENT_PROXY_FILLS), pulls: Arc::new(NoopDownloadRecorder) }
+    }
+
+    /// Notes each stored version that is downloaded; without it, none is.
+    pub fn with_pull_recorder(mut self, pulls: Arc<dyn DownloadRecorderPort>) -> Self {
+        self.pulls = pulls;
+        self
     }
 
     /// Returns `None` if the version isn't known to this repository at all.
@@ -100,6 +109,7 @@ impl DownloadNpmTarballUseCase {
             return Ok(None);
         };
         let stream = self.storage.read_stream(repository_id, &npm_version.tarball_storage_key).await?;
+        self.pulls.record_artifact(ScanTarget::NpmVersion(npm_version.id));
         Ok(Some(stream))
     }
 

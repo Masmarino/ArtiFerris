@@ -1,6 +1,7 @@
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use artiferris_domain::artifact_scan::{ScanOrigin, ScanTarget};
 use artiferris_domain::docker_registry::{Digest, DockerImageName, DockerMediaType, validate_manifest_reference};
 use artiferris_domain::package_repository::PackageRepositorySummary;
 use uuid::Uuid;
@@ -81,16 +82,11 @@ pub async fn put_manifest(
     match state.put_manifest.execute(repo.id, &image_name, &reference, media_type, &body, user.user_id).await {
         Ok(digest) => {
             // Only a tagged push is scanned — a digest-only push (multi-arch buildx) isn't user-visible.
-            // Fire-and-forget: must not hold up the response.
+            // Only queued here. The image is pushed whatever happens, and the periodic scan picks up what was missed.
             if Digest::parse(&reference).is_err() {
-                let scan = state.scan_docker_image.clone();
-                let scan_repo_id = repo.id;
-                let scan_image_name = image_name.clone();
-                let scan_tag = reference.clone();
-                let scan_triggered_by = user.user_id;
-                tokio::spawn(async move {
-                    let _ = scan.execute(scan_repo_id, &scan_image_name, &scan_tag, scan_triggered_by).await;
-                });
+                if let Err(e) = state.request_scan.docker_tag(repo.id, &image_name, &reference, ScanOrigin::Published).await {
+                    tracing::warn!("could not queue the scan of {repository_name}/{image_name_str}:{reference}: {e}");
+                }
             }
             (
                 StatusCode::CREATED,
@@ -151,9 +147,15 @@ pub async fn get_manifest(
         .await
     {
         Ok(Some(manifest)) => {
+            // Our own scanner reading an image does not make it one that is still in use.
+            let is_scanner = user.as_ref().is_some_and(|user| user.is_scanner);
+            if count_pull && !is_scanner {
+                state.downloads.record_artifact(ScanTarget::DockerManifest(manifest.id));
+            }
             // A pull is a GET by tag on a hosted repository; a digest request is what a client follows a multi-architecture
             // tag with, so counting it too would count one pull twice.
             if count_pull
+                && !is_scanner
                 && repo.repo_type == artiferris_domain::package_repository::RepositoryType::Hosted
                 && Digest::parse(&reference).is_err()
                 && state.guard.download_dedupe.first_in_hour(client, repo.id, image_name.as_str())
@@ -1560,5 +1562,79 @@ mod tests {
         let response = send(&app, "GET", &format!("/{group_name}/myimage/manifests/latest"), &token, Body::empty()).await;
 
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
+    async fn a_tagged_push_queues_a_scan_and_a_digest_push_does_not(pool: sqlx::PgPool) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(pool.clone(), dir.path()).await;
+        let app = crate::router(state.clone());
+        let (repository_id, name) = hosted_repo(&pool).await;
+        let token = issue_test_token(&state, seed_bare_user(&pool, PUBLIC_ORGANIZATION_ID).await, repository_id, &name, "myimage", &["push"]);
+        let body = manifest_body(&push_config_blob(&app, &name, &token, b"scan-config").await);
+        let queued = || async { sqlx::query_as::<_, (String, String)>("SELECT status, origin FROM artifact_scans").fetch_all(&pool).await.unwrap() };
+
+        let by_digest = put_manifest_request(&app, &format!("/{name}/myimage/manifests/{}", Digest::of(&body).as_str()), &token, body.clone()).await;
+        assert_eq!(by_digest.status(), StatusCode::CREATED);
+        assert!(queued().await.is_empty());
+
+        let by_tag = put_manifest_request(&app, &format!("/{name}/myimage/manifests/latest"), &token, body).await;
+        assert_eq!(by_tag.status(), StatusCode::CREATED);
+        assert_eq!(queued().await, vec![("pending".to_string(), "published".to_string())]);
+    }
+
+    #[derive(Default)]
+    struct Recorder {
+        downloads: std::sync::atomic::AtomicUsize,
+        artifacts: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Recorder {
+        fn seen(&self) -> (usize, usize) {
+            (self.downloads.load(std::sync::atomic::Ordering::SeqCst), self.artifacts.load(std::sync::atomic::Ordering::SeqCst))
+        }
+    }
+
+    impl artiferris_domain::download_stats::DownloadRecorderPort for Recorder {
+        fn record(&self, _repository_id: Uuid, _format: artiferris_domain::package_repository::RepositoryFormat, _name: &str) {
+            self.downloads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        fn record_artifact(&self, _artifact: ScanTarget) {
+            self.artifacts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
+    async fn the_scanner_reads_its_repository_and_nothing_else_without_counting_as_a_pull(pool: sqlx::PgPool) {
+        let dir = tempfile::tempdir().unwrap();
+        let recorder = std::sync::Arc::new(Recorder::default());
+        let state = DockerState { downloads: recorder.clone(), ..test_state(pool.clone(), dir.path()).await };
+        let app = crate::router(state.clone());
+        let user = seed_bare_user(&pool, PUBLIC_ORGANIZATION_ID).await;
+        let mut repositories = Vec::new();
+        for _ in 0..2 {
+            let (id, name) = hosted_repo(&pool).await;
+            let push = issue_test_token(&state, user, id, &name, "myimage", &["push"]);
+            let body = manifest_body(&push_config_blob(&app, &name, &push, b"scanned-config").await);
+            assert_eq!(put_manifest_request(&app, &format!("/{name}/myimage/manifests/latest"), &push, body.clone()).await.status(), StatusCode::CREATED);
+            repositories.push((id, name, body));
+        }
+        let [(scanned_id, scanned, body), (_, other, _)] = &repositories[..] else { unreachable!() };
+        let token = state.token_issuer.issue_for_scanner(PUBLIC_ORGANIZATION_ID, *scanned_id, &format!("{scanned}/myimage")).unwrap();
+        let uri = format!("/{scanned}/myimage/manifests/latest");
+
+        assert_eq!(send(&app, "GET", &uri, &token, Body::empty()).await.status(), StatusCode::OK, "the repository is private");
+        assert_eq!(recorder.seen(), (0, 0));
+
+        assert_ne!(send(&app, "GET", &format!("/{other}/myimage/manifests/latest"), &token, Body::empty()).await.status(), StatusCode::OK);
+        assert!(!put_manifest_request(&app, &uri, &token, body.clone()).await.status().is_success());
+        assert!(!send(&app, "DELETE", &uri, &token, Body::empty()).await.status().is_success());
+        let catalog = send(&app, "GET", "/_catalog", &token, Body::empty()).await;
+        let listed = axum::body::to_bytes(catalog.into_body(), usize::MAX).await.unwrap();
+        assert!(!String::from_utf8_lossy(&listed).contains(other.as_str()));
+
+        let reader = issue_test_token(&state, user, *scanned_id, scanned, "myimage", &["pull"]);
+        assert_eq!(send(&app, "GET", &uri, &reader, Body::empty()).await.status(), StatusCode::OK);
+        assert_eq!(recorder.seen(), (1, 1), "a user's pull says the image is still in use");
     }
 }

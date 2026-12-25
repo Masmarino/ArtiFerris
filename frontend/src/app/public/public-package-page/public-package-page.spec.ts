@@ -9,6 +9,7 @@ import { NO_SUGGESTIONS } from '../catalog/testing/no-suggestions'
 import { PublicPackagePage } from './public-package-page'
 import { RepositoriesService } from '../../repositories/application/repositories.service'
 import { RepositorySummary } from '../../repositories/domain/repository.entity'
+import { NOT_SCANNED, SCANNED, UNSCANNED, scanState } from '../../repositories/domain/scan.fixtures'
 
 function repo(overrides: Partial<RepositorySummary> = {}): RepositorySummary {
   return {
@@ -37,6 +38,7 @@ const NPM_DETAILS = {
       deprecated: false,
       deprecated_message: null,
       shasum: 'abc',
+      ...UNSCANNED,
       provenance: null,
     },
   ],
@@ -57,6 +59,7 @@ const DOCKER_DETAILS = {
       tag: 'v1.0.0',
       digest: 'sha256:abc',
       media_type: 'application/vnd.oci.image.manifest.v1+json',
+      ...UNSCANNED,
       created_at: '2024-01-01T00:00:00Z',
       size_bytes: 5_242_880,
     },
@@ -64,6 +67,7 @@ const DOCKER_DETAILS = {
       tag: 'latest',
       digest: 'sha256:def',
       media_type: 'application/vnd.oci.image.index.v1+json',
+      ...UNSCANNED,
       created_at: '2024-02-01T00:00:00Z',
       size_bytes: null,
     },
@@ -105,8 +109,8 @@ async function render(
           npmPackageDetails: () => of(NPM_DETAILS),
           dockerImageDetails: () => of({ ...DOCKER_DETAILS, tags: [] }),
           npmPackageAudit: () => of([]),
-          getDependencyAudit: () => of(null),
-          getDockerImageScan: () => of(null),
+          getDependencyAudit: () => of(NOT_SCANNED),
+          getDockerImageScan: () => of(NOT_SCANNED),
           ...overrides,
         },
       },
@@ -130,7 +134,7 @@ describe('PublicPackagePage', () => {
 
   it('fetches the npm advisories and dependency audit for the latest version', async () => {
     const npmPackageAudit = vi.fn().mockReturnValue(of([]))
-    const getDependencyAudit = vi.fn().mockReturnValue(of(null))
+    const getDependencyAudit = vi.fn().mockReturnValue(of(NOT_SCANNED))
     await render(undefined, { npmPackageAudit, getDependencyAudit })
 
     expect(npmPackageAudit).toHaveBeenCalledWith('repo-1', 'left-pad')
@@ -170,6 +174,7 @@ describe('PublicPackagePage', () => {
     const { fixture } = await render(undefined, {
       getDependencyAudit: () =>
         of({
+          ...SCANNED,
           scanned_at: '2024-01-01T00:00:00Z',
           packages_scanned: 12,
           truncated: false,
@@ -186,6 +191,7 @@ describe('PublicPackagePage', () => {
     const { fixture } = await render(undefined, {
       getDependencyAudit: () =>
         of({
+          ...SCANNED,
           scanned_at: '2024-01-01T00:00:00Z',
           packages_scanned: 12,
           truncated: false,
@@ -193,6 +199,7 @@ describe('PublicPackagePage', () => {
             {
               dependency_name: 'lodash',
               dependency_version: '4.17.15',
+              discovered_at: null,
               advisory: {
                 id: 2,
                 url: 'https://example.test/advisory/2',
@@ -214,6 +221,7 @@ describe('PublicPackagePage', () => {
   it('fetches and lists the docker image scan for the preferred tag', async () => {
     const getDockerImageScan = vi.fn().mockReturnValue(
       of({
+        ...SCANNED,
         scanned_at: '2024-01-01T00:00:00Z',
         vulnerabilities: [
           {
@@ -421,6 +429,7 @@ describe('PublicPackagePage', () => {
       'Tag',
       'Créé le',
       'Taille',
+      'Sécurité',
     ])
     const sizes = Array.from(el.querySelectorAll('tbody tr')).map(
       (row) => row.querySelectorAll('td')[2].textContent,
@@ -494,8 +503,8 @@ describe('PublicPackagePage', () => {
             useValue: {
               getByOwner: (_owner: string, name: string) => of(repo({ id: `id-${name}` })),
               npmPackageAudit: () => of([]),
-              getDependencyAudit: () => of(null),
-              getDockerImageScan: () => of(null),
+              getDependencyAudit: () => of(NOT_SCANNED),
+              getDockerImageScan: () => of(NOT_SCANNED),
               ...overrides,
             },
           },
@@ -596,5 +605,15 @@ describe('PublicPackagePage', () => {
       expect(fixture.debugElement.query(By.css('h1')).nativeElement.textContent).toBe('left-pad')
       expect(fixture.nativeElement.textContent).toContain('latest → 1.0.0')
     })
+  })
+
+  it('says why a scan failed instead of showing a clean result', async () => {
+    const { fixture } = await render(undefined, {
+      getDependencyAudit: () => of(scanState('failed')),
+    })
+
+    const text = fixture.nativeElement.textContent as string
+    expect(text).toContain('le registre npm public est injoignable.')
+    expect(text).not.toContain("Aucune vulnérabilité connue dans l'arbre de dépendances.")
   })
 })

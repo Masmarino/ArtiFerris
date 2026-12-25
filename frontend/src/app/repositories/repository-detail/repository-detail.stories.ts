@@ -10,6 +10,7 @@ import { ConfirmService } from '../../shared/confirm.service'
 import { MeService } from '../../shell/application/me.service'
 import type { RepositorySummary, RepositoryPackages } from '../domain/repository.entity'
 import type { PermissionEntry, UserLookup } from '../domain/permission.entity'
+import { SCANNED } from '../domain/scan.fixtures'
 
 const HOSTED_REPO: RepositorySummary = {
   id: 'repo-1',
@@ -68,6 +69,7 @@ const NPM_PACKAGES: RepositoryPackages = {
         },
       ],
       truncated: false,
+      scan: SCANNED,
       vulnerability_summary: { critical: 0, high: 1, medium: 2, low: 0 },
     },
   ],

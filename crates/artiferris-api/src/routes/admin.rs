@@ -433,9 +433,11 @@ async fn update_system_settings(
     let organization_id = target_organization_id(&user, &resolved_org, scope.organization_id);
     require_organization_admin(&user, organization_id).map_err(|status| (status, Json(ErrorResponse::message("forbidden".to_string()))))?;
     let before = state.get_system_settings.execute(organization_id).await.map_err(|e| application_error_response("failed to get system settings", e))?;
-    // Opening the whole catalog to search engines is an instance-wide decision: an organization admin's save keeps the stored value.
+    // Opening the whole catalog to search engines and scanning every repository are instance-wide decisions: an
+    // organization admin's save keeps the stored values.
     if !user.is_super_admin {
         settings.seo_indexing_enabled = before.seo_indexing_enabled;
+        settings.rescan_interval_hours = before.rescan_interval_hours;
         // On the public organization's row, closing the public pages closes them for the whole instance.
         if organization_id == artiferris_domain::organization::PUBLIC_ORGANIZATION_ID {
             settings.public_page_enabled = before.public_page_enabled;
@@ -2611,5 +2613,26 @@ mod tests {
         assert_eq!(put_settings(build_router(state.clone()), &super_admin_token, body(false, false)).await, axum::http::StatusCode::NO_CONTENT);
         let saved = state.get_system_settings.execute(public).await.unwrap();
         assert!(!saved.public_page_enabled && !saved.seo_indexing_blocked);
+    }
+
+    #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
+    async fn only_a_super_admin_sets_how_often_artifacts_are_scanned_again(pool: sqlx::PgPool) {
+        let state = AppState::build(pool, &test_config());
+        let public = artiferris_domain::organization::PUBLIC_ORGANIZATION_ID;
+        let org_admin = state.create_user.execute(public, "org-admin", "sup3r-s3cret!", false).await.unwrap();
+        state.set_organization_admin.execute(org_admin, true, None).await.unwrap();
+        state.create_user.execute(public, "admin", "sup3r-s3cret!", true).await.unwrap();
+        let settings = |hours: i32| serde_json::json!({ "max_login_attempts": 10, "login_attempt_window_seconds": 300, "session_ttl_hours": 12, "rescan_interval_hours": hours });
+        let stored = || async { state.get_system_settings.execute(public).await.unwrap().rescan_interval_hours };
+        assert_eq!(stored().await, 24);
+
+        let token = state.authenticate_user.execute("org-admin", "sup3r-s3cret!").await.unwrap();
+        assert_eq!(put_settings(build_router(state.clone()), &token, settings(0)).await, axum::http::StatusCode::NO_CONTENT);
+        assert_eq!(stored().await, 24, "an organization admin's save keeps the stored value");
+
+        let token = state.authenticate_user.execute("admin", "sup3r-s3cret!").await.unwrap();
+        assert_eq!(put_settings(build_router(state.clone()), &token, settings(0)).await, axum::http::StatusCode::NO_CONTENT);
+        assert_eq!(stored().await, 0);
+        assert_eq!(put_settings(build_router(state.clone()), &token, settings(100_000)).await, axum::http::StatusCode::BAD_REQUEST);
     }
 }

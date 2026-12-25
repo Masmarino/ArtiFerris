@@ -67,8 +67,7 @@
       "docker_upload_too_large": "The upload is larger than the registry accepts.",
       "upstream_integrity_mismatch": "The archive fetched from the upstream registry does not match the checksum it advertises.",
       "invalid_system_settings": "Invalid system settings.",
-      "dependency_scan_busy": "Dependency scans are busy, try again in a moment.",
-      "dependency_scan_rate_limited": "A scan was started for this repository a moment ago: wait before starting another.",
+      "dependency_scan_rate_limited": "This artifact was scanned a moment ago: wait before scanning it again.",
       "invalid_smtp_settings": "Invalid SMTP settings.",
       "invalid_catalog_query": "Invalid catalog search.",
       "invalid_email": "Invalid email address.",
@@ -889,7 +888,8 @@
       "run": "Run a scan",
       "noneHeading": "No scan",
       "noneMessage": "A scan checks the image for known vulnerabilities.",
-      "imageHeading": "Image scan (tag {{ tag }})"
+      "imageHeading": "Image scan (tag {{ tag }})",
+      "database": "· vulnerability database of {{ date }}"
     },
     "danger": {
       "deletePackage": "Deletes all the versions of <strong>{{ name }}</strong> and cannot be undone.",
@@ -928,6 +928,30 @@
       "imageHeading": "Delete the image",
       "packageFailed": "Failed to delete the package.",
       "imageFailed": "Failed to delete the image."
+    },
+    "scanState": {
+      "not_scanned": "Not scanned",
+      "pending": "Pending",
+      "scanning": "Scanning",
+      "failed": "Scan failed",
+      "unsupported": "Cannot be scanned",
+      "notice": {
+        "pending": "Scan pending, requested on {{ date }}.",
+        "scanning": "Scan running since {{ date }}.",
+        "failed": "The last scan failed on {{ date }}: {{ reason }}",
+        "previousResult": "The result below comes from the previous scan."
+      },
+      "reasons": {
+        "unsupported": "This kind of artifact cannot be scanned.",
+        "timed_out": "the scan took too long.",
+        "database_unavailable": "the vulnerability database is unreachable.",
+        "registry_unavailable": "the public npm registry is unreachable.",
+        "interrupted": "the server stopped during the scan.",
+        "artifact_unavailable": "the artifact could not be read.",
+        "scanner_error": "the scanner ran into an error."
+      },
+      "new": "New",
+      "newHint": "Reported since {{ date }}, absent from earlier scans."
     }
   },
   "publicRepo": {
@@ -1138,7 +1162,8 @@
         "registration_enabled": "Registration open",
         "seo_indexing_enabled": "Search engine indexing",
         "seo_indexing_blocked": "Search engines blocked",
-        "public_page_enabled": "Public page"
+        "public_page_enabled": "Public page",
+        "rescan_interval_hours": "Rescan interval (h)"
       },
       "details": {
         "via": "Via {{ method }}",
@@ -1403,7 +1428,10 @@
       "publicPageHintInstance": "When disabled, the whole instance's public catalog is closed: no page is served and indexing is off.",
       "blockIndexing": "Keep search engines away from this organization",
       "blockIndexingHint": "Pages stay visible but send “noindex” and are left out of the sitemap.",
-      "saved": "Settings saved."
+      "saved": "Settings saved.",
+      "rescan": "Vulnerability scanning",
+      "rescanInterval": "Rescan interval (hours)",
+      "rescanHint": "Versions and images that are tagged or still downloaded are scanned again at this interval, across the whole instance. 0 turns rescans off."
     }
   },
   "notFound": {

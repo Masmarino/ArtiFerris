@@ -24,9 +24,22 @@ versions suivent [SemVer](https://semver.org/lang/fr/). Chaque section sert de t
   paquet, cette version et ce tarball, mais ne vérifie pas encore sa signature : la page du paquet affiche « Provenance non
   vérifiée ». Une attestation inutilisable ou toute autre pièce jointe fait refuser la publication.
   - **En cas de retour à une version antérieure**, les attestations restent en base mais ne sont plus servies.
+- **États d'analyse et réanalyse périodique** (#233). Chaque version npm et chaque image Docker porte un état : non analysé,
+  en attente, en cours, analysé ou en échec, avec la date et la raison. L'application et l'API le montrent, et un échec ne se
+  lit plus comme « 0 vulnérabilité ». Le dernier résultat reste lisible pendant une nouvelle analyse.
+  - Les analyses passent par une file en base, partagée entre les instances : pas de doublon, deux analyses npm et deux scans
+    d'images à la fois par instance. Une analyse interrompue par un arrêt est reprise une fois, puis passe en échec.
+  - Les versions et images étiquetées, ou téléchargées depuis moins de 30 jours, sont réanalysées toutes les 24 heures, les
+    plus anciennes d'abord. Un super-administrateur règle l'intervalle, ou le met à 0 pour désactiver, dans les paramètres
+    système. Les artefacts des dépôts proxy ne sont pas concernés.
+  - Une vulnérabilité absente des analyses précédentes porte la mention « Nouvelle » pendant 14 jours.
 
 ### Modifié
 
+- **API des analyses** (#233). `POST …/dependency-audit` et `POST …/scan` répondent tout de suite `202` avec l'état de
+  l'analyse, au lieu d'attendre le résultat. Les `GET` correspondants répondent toujours par un objet, avec `status` ; les
+  champs du résultat n'y sont que s'il existe (auparavant : `null` sans analyse). `vulnerability_summary` vaut `null` tant
+  qu'aucune analyse n'a réussi, au lieu de quatre zéros. Seuls les cinq derniers résultats de chaque artefact sont conservés.
 - **Nouvelle apparence de l'application** avec Gabarit 5.1 (au lieu de 2.2) : un fond en dégradé sous toute la fenêtre, des
   surfaces plates à trait fin, et plus de cadre graphite autour de l'en-tête et du menu. Le logo a désormais une version pour
   le fond clair et une pour le fond sombre. L'apparence du site public ne change pas.
@@ -37,6 +50,12 @@ versions suivent [SemVer](https://semver.org/lang/fr/). Chaque section sert de t
   pour nginx, qui n'a pas encore de version 3.25. PostgreSQL 19 demande une migration des données : il n'est pas concerné.
 - **`chrono`, qui n'est plus maintenu (RUSTSEC-2026-0543), laisse la place à `time`** (#249) dans tout le code. Les dates de
   l'API, des exports et de la base ne changent pas. `chrono` reste une dépendance indirecte, par `openidconnect` et `oauth2`.
+
+### Corrigé
+
+- **Scans d'images simultanés** (#233) : plusieurs Trivy se disputaient le même cache, et la plupart échouaient sans que
+  rien ne le montre. Les images privées sont désormais lues avec un accès interne, en lecture seule et limité au dépôt
+  analysé.
 
 ### Sécurité
 

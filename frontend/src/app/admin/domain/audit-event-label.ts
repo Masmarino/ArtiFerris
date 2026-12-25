@@ -78,6 +78,7 @@ const SETTINGS = new Set([
   'login_attempt_window_seconds',
   'session_ttl_hours',
   'registration_enabled',
+  'rescan_interval_hours',
   'seo_indexing_enabled',
   'seo_indexing_blocked',
   'public_page_enabled',

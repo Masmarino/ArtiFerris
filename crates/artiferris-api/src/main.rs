@@ -58,7 +58,9 @@ async fn main() {
     spawn_rate_limit_sync(&state);
     spawn_download_prune_timer(&state);
     spawn_audit_prune_timer(&state);
+    spawn_rescan_timer(&state);
     let flush_downloads = state.flush_downloads.clone();
+    let run_scans = state.run_scans.clone();
     let seo_app_state = state.clone();
     let app = build_router_with_cors(
         state,
@@ -78,7 +80,18 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await.expect("failed to bind");
     tracing::info!("artiferris-api listening on {}", config.bind_addr);
     spawn_audit_backfill(pool, config.db_max_connections);
-    serve::serve(listener, app, HEADER_READ_TIMEOUT, shutdown_signal()).await;
+    // The workers start with the server they pull images from, and stop first: the server then waits for the requests in
+    // flight, theirs included.
+    let (stop_scans, scans_stopped) = tokio::sync::watch::channel(false);
+    let mut workers = spawn_scan_workers(&run_scans, &scans_stopped);
+    let shutdown = async move {
+        shutdown_signal().await;
+        let _ = stop_scans.send(true);
+        if tokio::time::timeout(SCAN_STOP_TIMEOUT, async { while workers.join_next().await.is_some() {} }).await.is_err() {
+            tracing::warn!("the scans under way could not be given back in time; another run will take them over");
+        }
+    };
+    serve::serve(listener, app, HEADER_READ_TIMEOUT, shutdown).await;
     // The last few seconds of downloads are still in memory; write them before the process goes.
     match flush_downloads.execute().await {
         Ok(written) if written > 0 => tracing::info!(written, "flushed download counts on shutdown"),
@@ -312,6 +325,43 @@ fn spawn_download_flush_timer(state: &AppState) {
     });
 }
 
+/// Workers per kind and per instance. An npm scan mostly waits for the public registry; an image scan costs a Trivy process.
+const SCAN_WORKERS: usize = 2;
+/// How long a stopping server waits for its workers to give their scans back.
+const SCAN_STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn spawn_scan_workers(
+    run_scans: &Arc<artiferris_application::use_cases::artifact_scan::RunArtifactScansUseCase>,
+    stop: &tokio::sync::watch::Receiver<bool>,
+) -> tokio::task::JoinSet<()> {
+    use artiferris_domain::artifact_scan::ScanKind;
+    let mut workers = tokio::task::JoinSet::new();
+    for kind in [ScanKind::Npm, ScanKind::Docker] {
+        for _ in 0..SCAN_WORKERS {
+            let (run_scans, stop) = (run_scans.clone(), stop.clone());
+            workers.spawn(async move { run_scans.run_forever(kind, stop).await });
+        }
+    }
+    workers
+}
+
+/// Queues the periodic scans that are due, every 5 minutes; the first time right away, for the scans a stopped server
+/// left behind.
+fn spawn_rescan_timer(state: &AppState) {
+    let schedule_rescans = state.schedule_rescans.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(5 * 60));
+        loop {
+            interval.tick().await;
+            match schedule_rescans.execute().await {
+                Ok(queued) if queued > 0 => tracing::info!(queued, "queued periodic vulnerability scans"),
+                Ok(_) => {}
+                Err(e) => tracing::warn!("could not queue the periodic vulnerability scans, will retry: {e}"),
+            }
+        }
+    });
+}
+
 /// Shares the anonymous request budgets with the other instances every couple of seconds. A store that does not answer
 /// leaves this instance limiting on its own count; the warning is logged at most once a minute.
 fn spawn_rate_limit_sync(state: &AppState) {
@@ -489,7 +539,7 @@ fn build_npm_state(state: &AppState, public_url: &str, guard: Arc<artiferris_app
             state.storage.clone(),
             remote_registry.clone(),
             state.repositories.clone(),
-        )),
+        ).with_pull_recorder(state.download_counter_buffer.clone())),
         downloads: state.download_counter_buffer.clone(),
         unpublish: Arc::new(artiferris_application::use_cases::npm_unpublish::UnpublishNpmPackageUseCase::new(
             state.npm_packages.clone(),
@@ -508,7 +558,7 @@ fn build_npm_state(state: &AppState, public_url: &str, guard: Arc<artiferris_app
         list_dist_tags: Arc::new(artiferris_application::use_cases::npm_dist_tags::ListDistTagsUseCase::new(state.npm_packages.clone())),
         search: Arc::new(artiferris_application::use_cases::npm_search::SearchNpmPackagesUseCase::new(state.npm_packages.clone())),
         bulk_audit: Arc::new(artiferris_application::use_cases::npm_audit::BulkAuditNpmPackagesUseCase::new(state.npm_audit.clone())),
-        scan_dependency_tree: state.scan_dependency_tree.clone(),
+        request_scan: state.request_scan.clone(),
         create_api_token: state.create_api_token.clone(),
         list_api_tokens: state.list_api_tokens.clone(),
         revoke_api_token: state.revoke_api_token.clone(),
@@ -609,7 +659,7 @@ fn build_docker_state(
             state.permissions.clone(),
             state.docker_manifests.clone(),
         )),
-        scan_docker_image: state.scan_docker_image.clone(),
+        request_scan: state.request_scan.clone(),
         resolve_personal_repository,
     }
 }

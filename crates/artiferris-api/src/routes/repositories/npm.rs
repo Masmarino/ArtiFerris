@@ -6,6 +6,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use time::OffsetDateTime;
 use artiferris_application::use_cases::npm_audit::AuditRequest;
+use artiferris_domain::artifact_scan::ScanOrigin;
 use artiferris_domain::npm_package::{NpmPackageName, NpmVersion};
 use artiferris_domain::permission::Role;
 use serde::Serialize;
@@ -17,6 +18,7 @@ use crate::install_location::RepositoryLocation;
 use crate::routes::public_catalog::spend_budget;
 use crate::state::AppState;
 
+use super::scan::{ScanReportResponse, ScanSummaryResponse};
 use super::{load_repository, repository_access_error, require_anonymous_budget, require_readable_repository_access, require_repository_access};
 
 #[derive(Serialize)]
@@ -29,6 +31,8 @@ struct NpmVersionDetailResponse {
     deprecated_message: Option<String>,
     shasum: String,
     provenance: Option<NpmProvenanceResponse>,
+    #[serde(flatten)]
+    scan: ScanSummaryResponse,
 }
 
 #[derive(Serialize)]
@@ -95,6 +99,7 @@ pub(super) async fn get_npm_package_details(
                 deprecated_message: v.deprecated_message,
                 shasum: v.shasum,
                 provenance: v.provenance_predicate_type.map(|predicate_type| NpmProvenanceResponse { status: "unverified", predicate_type }),
+                scan: v.scan.into(),
             })
             .collect(),
         dist_tags: details.dist_tags.into_iter().map(|t| NpmDistTagDetailResponse { tag: t.tag, version: t.version }).collect(),
@@ -192,6 +197,9 @@ struct DependencyAuditFindingResponse {
     dependency_name: String,
     dependency_version: String,
     advisory: NpmAdvisoryResponse,
+    /// When a later scan first reported it; `null` if it was there from the first one.
+    #[serde(with = "artiferris_domain::rfc3339::option")]
+    discovered_at: Option<OffsetDateTime>,
 }
 
 #[derive(Serialize)]
@@ -224,6 +232,7 @@ impl From<artiferris_domain::npm_audit::DependencyAuditResult> for DependencyAud
                         cwe: f.advisory.cwe,
                         cvss_score: f.advisory.cvss_score,
                     },
+                    discovered_at: f.discovered_at,
                 })
                 .collect(),
         }
@@ -236,7 +245,7 @@ pub(super) async fn get_dependency_audit(
     Path((id, name, version)): Path<(Uuid, String, String)>,
     headers: HeaderMap,
     connect_info: Result<ConnectInfo<SocketAddr>, ExtensionRejection>,
-) -> Result<Json<Option<DependencyAuditResultResponse>>, (StatusCode, Json<ErrorResponse>)> {
+) -> Result<Json<ScanReportResponse<DependencyAuditResultResponse>>, (StatusCode, Json<ErrorResponse>)> {
     require_anonymous_budget(&state, &user, &headers, connect_info)?;
     let repo = load_repository(&state, id).await?;
     require_readable_repository_access(&state, user.as_ref(), repo.organization_id, id, repo.is_public, "read npm dependency audit").await.map_err(repository_access_error)?;
@@ -244,33 +253,38 @@ pub(super) async fn get_dependency_audit(
         NpmPackageName::parse(&name).map_err(|_| (StatusCode::BAD_REQUEST, Json(ErrorResponse::message("invalid package name".to_string()))))?;
     let parsed_version =
         NpmVersion::parse(&version).map_err(|_| (StatusCode::BAD_REQUEST, Json(ErrorResponse::message("invalid version".to_string()))))?;
-    let result = state
+    let report = state
         .get_dependency_audit
         .execute(id, &parsed_name, &parsed_version)
         .await
         .map_err(|e| application_error_response("failed to read dependency audit", e))?;
-    Ok(Json(result.map(DependencyAuditResultResponse::from)))
+    Ok(Json(report.into()))
 }
 
+/// Queues the scan and answers at once with its state; the GET above tells when it is done.
 pub(super) async fn scan_dependency_tree(
     State(state): State<AppState>,
     user: AuthUser,
     Path((id, name, version)): Path<(Uuid, String, String)>,
-) -> Result<Json<DependencyAuditResultResponse>, (StatusCode, Json<ErrorResponse>)> {
+) -> Result<(StatusCode, Json<ScanReportResponse<DependencyAuditResultResponse>>), (StatusCode, Json<ErrorResponse>)> {
     let repo = load_repository(&state, id).await?;
     require_repository_access(&state, &user, repo.organization_id, id, repo.is_public, Role::Write, "run npm dependency audit").await.map_err(repository_access_error)?;
     let parsed_name =
         NpmPackageName::parse(&name).map_err(|_| (StatusCode::BAD_REQUEST, Json(ErrorResponse::message("invalid package name".to_string()))))?;
     let parsed_version =
         NpmVersion::parse(&version).map_err(|_| (StatusCode::BAD_REQUEST, Json(ErrorResponse::message("invalid version".to_string()))))?;
-    let result = state
-        .scan_dependency_tree
-        .execute(user.id, id, &parsed_name, &parsed_version)
+    state
+        .request_scan
+        .npm_version(id, &parsed_name, &parsed_version, ScanOrigin::Manual)
         .await
-        .map_err(|e| application_error_response("failed to scan dependency tree", e))?;
-    Ok(Json(result.into()))
+        .map_err(|e| application_error_response("failed to queue the dependency scan", e))?;
+    let report = state
+        .get_dependency_audit
+        .execute(id, &parsed_name, &parsed_version)
+        .await
+        .map_err(|e| application_error_response("failed to read dependency audit", e))?;
+    Ok((StatusCode::ACCEPTED, Json(report.into())))
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -341,6 +355,7 @@ mod tests {
                         cwe: vec![],
                         cvss_score: None,
                     },
+                    discovered_at: None,
                 }],
             })
             .await
@@ -1109,5 +1124,63 @@ mod tests {
         let json = details_json(build_router(state), repo_id).await;
 
         assert_eq!(json["downloads_7d"], 7);
+    }
+
+    /// Every step of a scan as the API shows it, for a version nobody scanned yet.
+    #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
+    async fn the_api_tells_each_scan_state_apart_from_no_vulnerability(pool: sqlx::PgPool) {
+        use artiferris_domain::artifact_scan::{ScanFailure, ScanKind, ScanQueuePort, VulnerabilityCounts};
+        use artiferris_infrastructure::postgres::artifact_scan_repository::PostgresScanQueue;
+
+        let state = AppState::build(pool.clone(), &test_config());
+        let public = artiferris_domain::organization::PUBLIC_ORGANIZATION_ID;
+        let admin_id = state.create_user.execute(public, "admin", "sup3r-s3cret!", true).await.unwrap();
+        let repo_id = state.create_repository.execute(public, "npm-repo", RepositoryFormat::Npm, RepositoryType::Hosted, None, None, None, admin_id).await.unwrap();
+        publish(&state, repo_id, "left-pad").await;
+        let token = state.authenticate_user.execute("admin", "sup3r-s3cret!").await.unwrap();
+        let app = build_router(state);
+        let call = |method: &'static str, path: String| {
+            let (app, token) = (app.clone(), token.clone());
+            async move {
+                let request = Request::builder().method(method).uri(path).header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (status, serde_json::from_slice::<serde_json::Value>(&body).unwrap_or_default())
+            }
+        };
+        let version = format!("/api/repositories/{repo_id}/packages/npm/left-pad/versions/1.0.0");
+        let read = || call("GET", format!("{version}/dependency-audit"));
+        let queue = PostgresScanQueue::new(pool);
+
+        let (status, never) = read().await;
+        assert_eq!((status, &never["status"]), (axum::http::StatusCode::OK, &serde_json::json!("not_scanned")));
+        assert!(never.get("findings").is_none(), "an absent list, not an empty one: {never}");
+        let (_, list) = call("GET", format!("/api/repositories/{repo_id}/packages")).await;
+        assert_eq!(list["packages"][0]["scan"]["status"], "not_scanned");
+        assert!(list["packages"][0]["vulnerability_summary"].is_null());
+
+        let (status, requested) = call("POST", format!("{version}/dependency-audit")).await;
+        assert_eq!((status, &requested["status"]), (axum::http::StatusCode::ACCEPTED, &serde_json::json!("pending")));
+
+        let claim = queue.claim(ScanKind::Npm).await.unwrap().unwrap();
+        let (_, scanning) = read().await;
+        assert_eq!(scanning["status"], "scanning");
+        assert!(scanning["started_at"].is_string() && scanning.get("findings").is_none());
+
+        queue.finish(&claim, Err(ScanFailure::RegistryUnavailable)).await.unwrap();
+        let (_, failed) = read().await;
+        assert_eq!((&failed["status"], &failed["failure_reason"]), (&serde_json::json!("failed"), &serde_json::json!("registry_unavailable")));
+        assert!(failed.get("findings").is_none());
+        let (_, details) = call("GET", format!("/api/repositories/{repo_id}/packages/npm/left-pad")).await;
+        assert_eq!(details["versions"][0]["scan"]["failure_reason"], "registry_unavailable");
+        assert!(details["versions"][0]["vulnerability_summary"].is_null());
+
+        assert_eq!(call("POST", format!("{version}/dependency-audit")).await.0, axum::http::StatusCode::ACCEPTED, "a failed scan can be tried again at once");
+        let claim = queue.claim(ScanKind::Npm).await.unwrap().unwrap();
+        queue.finish(&claim, Ok(VulnerabilityCounts { high: 2, ..Default::default() })).await.unwrap();
+        let (_, details) = call("GET", format!("/api/repositories/{repo_id}/packages/npm/left-pad")).await;
+        assert_eq!(details["versions"][0]["vulnerability_summary"], serde_json::json!({ "critical": 0, "high": 2, "medium": 0, "low": 0 }));
+        assert_eq!(call("POST", format!("{version}/dependency-audit")).await.0, axum::http::StatusCode::TOO_MANY_REQUESTS, "it was scanned a moment ago");
     }
 }

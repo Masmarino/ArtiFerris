@@ -1,6 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
+use artiferris_domain::artifact_scan::{ScanQueuePort, ScanTarget};
 use artiferris_domain::download_stats::{DownloadCount, DownloadRecorderPort, DownloadStatsPort, RETENTION_DAYS};
 use artiferris_domain::package_repository::RepositoryFormat;
 use time::{Date, OffsetDateTime};
@@ -18,6 +19,7 @@ type Key = (Date, Uuid, RepositoryFormat, String);
 #[derive(Default)]
 pub struct DownloadCounterBuffer {
     counts: Mutex<HashMap<Key, i64>>,
+    pulled: Mutex<HashSet<ScanTarget>>,
 }
 
 impl DownloadCounterBuffer {
@@ -39,6 +41,14 @@ impl DownloadCounterBuffer {
         }
     }
 
+    fn take_pulled(&self) -> Vec<ScanTarget> {
+        std::mem::take(&mut *self.lock_pulled()).into_iter().collect()
+    }
+
+    fn lock_pulled(&self) -> std::sync::MutexGuard<'_, HashSet<ScanTarget>> {
+        self.pulled.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, i64>> {
         self.counts.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -53,20 +63,35 @@ impl DownloadRecorderPort for DownloadCounterBuffer {
         }
         *counts.entry(key).or_insert(0) += 1;
     }
+
+    fn record_artifact(&self, artifact: ScanTarget) {
+        let mut pulled = self.lock_pulled();
+        if pulled.len() < MAX_BUFFERED_KEYS {
+            pulled.insert(artifact);
+        }
+    }
 }
 
 pub struct FlushDownloadCountersUseCase {
     buffer: Arc<DownloadCounterBuffer>,
     store: Arc<dyn DownloadStatsPort>,
+    scans: Arc<dyn ScanQueuePort>,
 }
 
 impl FlushDownloadCountersUseCase {
-    pub fn new(buffer: Arc<DownloadCounterBuffer>, store: Arc<dyn DownloadStatsPort>) -> Self {
-        Self { buffer, store }
+    pub fn new(buffer: Arc<DownloadCounterBuffer>, store: Arc<dyn DownloadStatsPort>, scans: Arc<dyn ScanQueuePort>) -> Self {
+        Self { buffer, store, scans }
     }
 
-    /// Returns how many distinct counters were written. On failure the counts go back into the buffer for the next attempt.
+    /// Returns how many distinct counters were written. On failure what was not written goes back into the buffer for the next attempt.
     pub async fn execute(&self) -> Result<usize, ApplicationError> {
+        let pulled = self.buffer.take_pulled();
+        if !pulled.is_empty() {
+            if let Err(e) = self.scans.record_pulls(&pulled, OffsetDateTime::now_utc().date()).await {
+                self.buffer.lock_pulled().extend(pulled);
+                return Err(e.into());
+            }
+        }
         let counts = self.buffer.drain();
         if counts.is_empty() {
             return Ok(0);
@@ -96,6 +121,7 @@ impl PruneDownloadStatsUseCase {
 
 #[cfg(test)]
 mod tests {
+    use crate::use_cases::artifact_scan_test_support::FakeScanQueue;
     use artiferris_domain::error::DomainError;
     use async_trait::async_trait;
 
@@ -163,7 +189,7 @@ mod tests {
         let repository = Uuid::new_v4();
         buffer.record(repository, RepositoryFormat::Npm, "a");
         buffer.record(repository, RepositoryFormat::Npm, "a");
-        let flush = FlushDownloadCountersUseCase::new(buffer.clone(), store.clone());
+        let flush = FlushDownloadCountersUseCase::new(buffer.clone(), store.clone(), Arc::new(FakeScanQueue::new()));
 
         assert_eq!(flush.execute().await.unwrap(), 1);
         assert_eq!(flush.execute().await.unwrap(), 0, "nothing new to write");
@@ -178,7 +204,7 @@ mod tests {
         let store = Arc::new(RecordingStore::default());
         let repository = Uuid::new_v4();
         buffer.record(repository, RepositoryFormat::Npm, "a");
-        let flush = FlushDownloadCountersUseCase::new(buffer.clone(), store.clone());
+        let flush = FlushDownloadCountersUseCase::new(buffer.clone(), store.clone(), Arc::new(FakeScanQueue::new()));
         *store.fail.lock().unwrap() = true;
 
         assert!(flush.execute().await.is_err());
@@ -187,6 +213,24 @@ mod tests {
         assert_eq!(flush.execute().await.unwrap(), 1);
 
         assert_eq!(total(&store.batches.lock().unwrap()[0]), 2, "the lost flush's download and the new one are both counted");
+    }
+
+    #[tokio::test]
+    async fn pulled_artifacts_are_written_once_and_kept_when_the_write_fails() {
+        let buffer = Arc::new(DownloadCounterBuffer::new());
+        let scans = Arc::new(FakeScanQueue::new());
+        let flush = FlushDownloadCountersUseCase::new(buffer.clone(), Arc::new(RecordingStore::default()), scans.clone());
+        let version = ScanTarget::NpmVersion(Uuid::new_v4());
+        buffer.record_artifact(version);
+        buffer.record_artifact(version);
+
+        *scans.failing.lock().unwrap() = true;
+        assert!(flush.execute().await.is_err());
+        *scans.failing.lock().unwrap() = false;
+        flush.execute().await.unwrap();
+        flush.execute().await.unwrap();
+
+        assert_eq!(*scans.pulls.lock().unwrap(), vec![(version, OffsetDateTime::now_utc().date())]);
     }
 
     #[tokio::test]

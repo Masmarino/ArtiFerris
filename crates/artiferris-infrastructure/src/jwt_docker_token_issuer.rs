@@ -32,7 +32,12 @@ struct Claims {
     super_admin: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     api_token: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    scanner: bool,
 }
+
+/// Outlasts one image scan, whose layers are all pulled with the same token.
+const SCANNER_TOKEN_TTL: Duration = Duration::minutes(6);
 
 pub struct JwtDockerTokenIssuer {
     key: [u8; 32],
@@ -60,8 +65,13 @@ impl JwtDockerTokenIssuer {
             org: organization_id,
             super_admin: is_super_admin,
             api_token: api_token_id,
+            scanner: false,
         };
-        encode(&Header::default(), &claims, &EncodingKey::from_secret(&self.key).infra_err()?).infra_err()
+        self.sign(&claims)
+    }
+
+    fn sign(&self, claims: &Claims) -> Result<String, DomainError> {
+        encode(&Header::default(), claims, &EncodingKey::from_secret(&self.key).infra_err()?).infra_err()
     }
 }
 
@@ -73,6 +83,21 @@ impl DockerTokenIssuerPort for JwtDockerTokenIssuer {
 
     fn issue_for_api_token(&self, api_token_id: Uuid, user_id: Uuid, organization_id: Uuid, is_super_admin: bool, granted_scope: Option<DockerGrantedScope>) -> Result<String, DomainError> {
         self.mint(Some(api_token_id), user_id, organization_id, is_super_admin, granted_scope)
+    }
+
+    fn issue_for_scanner(&self, organization_id: Uuid, repository_id: Uuid, name: &str) -> Result<String, DomainError> {
+        let now = OffsetDateTime::now_utc();
+        self.sign(&Claims {
+            sub: Uuid::nil(),
+            iat: now.unix_timestamp(),
+            exp: (now + SCANNER_TOKEN_TTL).unix_timestamp(),
+            scope: Some(ScopeClaim { resource_type: "repository".to_string(), name: name.to_string(), actions: vec!["pull".to_string()], granted_repository_id: Some(repository_id) }),
+            typ: DOCKER_ACCESS_TOKEN_TYPE.to_string(),
+            org: organization_id,
+            super_admin: false,
+            api_token: None,
+            scanner: true,
+        })
     }
 
     fn verify(&self, token: &str) -> Result<DockerAccessClaims, DomainError> {
@@ -96,6 +121,7 @@ impl DockerTokenIssuerPort for JwtDockerTokenIssuer {
             issued_at: OffsetDateTime::from_unix_timestamp(data.claims.iat)
                 .map_err(|_| DomainError::Infrastructure("invalid iat claim".to_string()))?,
             api_token_id: data.claims.api_token,
+            is_scanner: data.claims.scanner,
         })
     }
 }
@@ -163,6 +189,20 @@ mod tests {
         let token = issuer.issue_for_api_token(api_token_id, Uuid::new_v4(), Uuid::new_v4(), false, None).unwrap();
 
         assert_eq!(issuer.verify(&token).unwrap().api_token_id, Some(api_token_id));
+    }
+
+    #[test]
+    fn a_scanner_token_names_no_user_and_pulls_from_its_repository_only() {
+        let issuer = JwtDockerTokenIssuer::new("test-secret".to_string());
+        let (organization_id, repository_id) = (Uuid::new_v4(), Uuid::new_v4());
+
+        let claims = issuer.verify(&issuer.issue_for_scanner(organization_id, repository_id, "r/i").unwrap()).unwrap();
+
+        assert!(claims.is_scanner && !claims.is_super_admin);
+        assert_eq!((claims.user_id, claims.organization_id, claims.api_token_id), (Uuid::nil(), organization_id, None));
+        let scope = claims.granted_scope.unwrap();
+        assert_eq!((scope.granted_repository_id, scope.name.as_str(), scope.actions), (Some(repository_id), "r/i", vec!["pull".to_string()]));
+        assert!(!issuer.verify(&issuer.issue(Uuid::new_v4(), organization_id, true, None).unwrap()).unwrap().is_scanner, "a user's token is not the scanner's");
     }
 
     #[test]

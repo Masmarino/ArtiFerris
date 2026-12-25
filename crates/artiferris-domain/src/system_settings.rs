@@ -27,6 +27,14 @@ pub struct SystemSettings {
     /// the public organization's row it is the same switch for the whole instance. On by default and for older bundles.
     #[serde(default = "default_public_page_enabled")]
     pub public_page_enabled: bool,
+    /// Hours between two vulnerability scans of the same artifact; 0 turns the periodic scan off. Only the public
+    /// organization's row counts, for the whole instance.
+    #[serde(default = "default_rescan_interval_hours")]
+    pub rescan_interval_hours: i32,
+}
+
+fn default_rescan_interval_hours() -> i32 {
+    SystemSettings::defaults().rescan_interval_hours
 }
 
 fn default_public_page_enabled() -> bool {
@@ -39,7 +47,7 @@ fn default_registration_enabled() -> bool {
 
 impl SystemSettings {
     pub const fn defaults() -> Self {
-        Self { max_login_attempts: 10, login_attempt_window_seconds: 300, session_ttl_hours: 12, registration_enabled: true, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true }
+        Self { max_login_attempts: 10, login_attempt_window_seconds: 300, session_ttl_hours: 12, registration_enabled: true, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true, rescan_interval_hours: 24 }
     }
 }
 
@@ -68,6 +76,7 @@ mod tests {
         let json = r#"{"max_login_attempts":10,"login_attempt_window_seconds":300,"session_ttl_hours":12,"registration_enabled":true}"#;
         let settings = serde_json::from_str::<SystemSettings>(json).unwrap();
         assert!(settings.public_page_enabled);
+        assert_eq!(settings.rescan_interval_hours, 24);
         assert!(!settings.seo_indexing_blocked);
     }
 

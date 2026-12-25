@@ -16,6 +16,7 @@ import type {
   RepositoryPackages,
   RepositorySummary,
 } from '../../repositories/domain/repository.entity'
+import { SCANNED } from '../../repositories/domain/scan.fixtures'
 
 const REPO: RepositorySummary = {
   id: 'repo-1',
@@ -48,6 +49,7 @@ const PACKAGES: RepositoryPackages = {
         },
       ],
       truncated: false,
+      scan: SCANNED,
       vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
     },
     {
@@ -61,6 +63,7 @@ const PACKAGES: RepositoryPackages = {
         },
       ],
       truncated: false,
+      scan: SCANNED,
       vulnerability_summary: { critical: 0, high: 1, medium: 0, low: 0 },
     },
   ],

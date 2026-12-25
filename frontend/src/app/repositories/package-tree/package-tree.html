@@ -18,7 +18,7 @@
               <gbt-icon name="package" aria-hidden="true" />
               <span class="package-tree__label">{{ row.pkg.name }}</span>
               <span class="package-tree__count">{{ row.pkg.versions.length }}</span>
-              <app-vulnerability-summary [summary]="row.pkg.vulnerability_summary" />
+              <app-scan-status [scan]="row.pkg.scan" [summary]="row.pkg.vulnerability_summary" />
               <gbt-icon name="chevron-down" class="package-tree__chevron" aria-hidden="true" />
             </a>
             @if (row.pkg.truncated) {
@@ -45,7 +45,10 @@
               <gbt-icon name="package" aria-hidden="true" />
               <span class="package-tree__label">{{ row.image.image_name }}</span>
               <span class="package-tree__count">{{ row.image.tags.length }}</span>
-              <app-vulnerability-summary [summary]="row.image.vulnerability_summary" />
+              <app-scan-status
+                [scan]="row.image.scan"
+                [summary]="row.image.vulnerability_summary"
+              />
               <gbt-icon name="chevron-down" class="package-tree__chevron" aria-hidden="true" />
             </a>
             @if (row.image.truncated) {

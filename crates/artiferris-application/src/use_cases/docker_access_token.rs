@@ -245,6 +245,9 @@ mod tests {
             *self.0.lock().unwrap() = Some((user_id, granted_scope));
             Ok("fake-jwt".to_string())
         }
+        fn issue_for_scanner(&self, _organization_id: Uuid, _repository_id: Uuid, _name: &str) -> Result<String, DomainError> {
+            unreachable!("not exercised by this use case's tests")
+        }
         fn issue_for_api_token(&self, _api_token_id: Uuid, user_id: Uuid, organization_id: Uuid, is_super_admin: bool, granted_scope: Option<DockerGrantedScope>) -> Result<String, DomainError> {
             self.issue(user_id, organization_id, is_super_admin, granted_scope)
         }

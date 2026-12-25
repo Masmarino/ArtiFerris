@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod branding;
 pub mod api_token;
+pub mod artifact_scan;
 pub mod npm_download;
 pub mod npm_metadata;
 pub(crate) mod npm_provenance;
@@ -45,6 +46,8 @@ pub mod resolve_organization_repository;
 pub mod resolve_personal_repository;
 pub mod sso;
 
+#[cfg(test)]
+pub mod artifact_scan_test_support;
 #[cfg(test)]
 pub mod npm_test_support;
 #[cfg(test)]

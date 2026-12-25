@@ -62,3 +62,15 @@ npm unpublish mon-paquet@2.0.0
 
 `npm audit` fonctionne contre ArtiFerris. Les noms et versions des paquets audités partent vers `registry.npmjs.org` :
 ne pointez pas `npm audit` sur ArtiFerris si ces noms ne doivent pas quitter votre réseau.
+
+### Analyse des dépendances
+
+Chaque publication met en file d'attente une analyse de l'arbre de dépendances de la version. Son état s'affiche sur la page
+du paquet, à côté de la version : en attente, en cours, nombre de vulnérabilités par criticité, ou échec avec sa raison. Une
+version jamais analysée porte la mention « Non analysé ».
+
+Les versions étiquetées, ou téléchargées depuis moins de 30 jours, sont réanalysées régulièrement, toutes les 24 heures par
+défaut. Une vulnérabilité absente des analyses précédentes porte la mention **Nouvelle** pendant 14 jours. Pendant une
+nouvelle analyse, ou après un échec, le dernier résultat reste affiché avec sa date.
+
+> **Note** : l'analyse envoie les noms et versions des dépendances à `registry.npmjs.org`.

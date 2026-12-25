@@ -5,6 +5,7 @@ use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use time::OffsetDateTime;
+use artiferris_domain::artifact_scan::ScanOrigin;
 use artiferris_domain::docker_registry::DockerImageName;
 use artiferris_domain::permission::Role;
 use serde::Serialize;
@@ -15,6 +16,7 @@ use crate::dto::{application_error_response, ErrorResponse};
 use crate::install_location::RepositoryLocation;
 use crate::state::AppState;
 
+use super::scan::{ScanReportResponse, ScanSummaryResponse};
 use super::{load_repository, repository_access_error, require_anonymous_budget, require_readable_repository_access, require_repository_access};
 
 #[derive(Serialize)]
@@ -26,6 +28,8 @@ struct DockerTagDetailResponse {
     created_at: OffsetDateTime,
     /// Config plus layers; `None` for a manifest list or index.
     size_bytes: Option<i64>,
+    #[serde(flatten)]
+    scan: ScanSummaryResponse,
 }
 
 #[derive(Serialize)]
@@ -62,7 +66,7 @@ pub(super) async fn get_docker_image_details(
         tags: details
             .tags
             .into_iter()
-            .map(|t| DockerTagDetailResponse { tag: t.tag, digest: t.digest, media_type: t.media_type, created_at: t.created_at, size_bytes: t.size_bytes })
+            .map(|t| DockerTagDetailResponse { tag: t.tag, digest: t.digest, media_type: t.media_type, created_at: t.created_at, size_bytes: t.size_bytes, scan: t.scan.into() })
             .collect(),
     }))
 }
@@ -76,12 +80,18 @@ struct DockerVulnerabilityResponse {
     severity: String,
     title: Option<String>,
     primary_url: Option<String>,
+    /// When a later scan first reported it; `null` if it was there from the first one.
+    #[serde(with = "artiferris_domain::rfc3339::option")]
+    discovered_at: Option<OffsetDateTime>,
 }
 
 #[derive(Serialize)]
 pub(super) struct DockerImageScanResultResponse {
     #[serde(with = "artiferris_domain::rfc3339")]
     scanned_at: OffsetDateTime,
+    /// When the vulnerability database the scan used was published.
+    #[serde(with = "artiferris_domain::rfc3339::option")]
+    database_updated_at: Option<OffsetDateTime>,
     vulnerabilities: Vec<DockerVulnerabilityResponse>,
 }
 
@@ -89,6 +99,7 @@ impl From<artiferris_domain::docker_scan::DockerImageScanResult> for DockerImage
     fn from(result: artiferris_domain::docker_scan::DockerImageScanResult) -> Self {
         Self {
             scanned_at: result.scanned_at,
+            database_updated_at: result.database_updated_at,
             vulnerabilities: result
                 .vulnerabilities
                 .into_iter()
@@ -100,6 +111,7 @@ impl From<artiferris_domain::docker_scan::DockerImageScanResult> for DockerImage
                     severity: v.severity,
                     title: v.title,
                     primary_url: v.primary_url,
+                    discovered_at: v.discovered_at,
                 })
                 .collect(),
         }
@@ -112,33 +124,35 @@ pub(super) async fn get_docker_image_scan(
     Path((id, image, tag)): Path<(Uuid, String, String)>,
     headers: HeaderMap,
     connect_info: Result<ConnectInfo<SocketAddr>, ExtensionRejection>,
-) -> Result<Json<Option<DockerImageScanResultResponse>>, (StatusCode, Json<ErrorResponse>)> {
+) -> Result<Json<ScanReportResponse<DockerImageScanResultResponse>>, (StatusCode, Json<ErrorResponse>)> {
     require_anonymous_budget(&state, &user, &headers, connect_info)?;
     let repo = load_repository(&state, id).await?;
     require_readable_repository_access(&state, user.as_ref(), repo.organization_id, id, repo.is_public, "read docker image scan").await.map_err(repository_access_error)?;
     let parsed = DockerImageName::parse(&image).map_err(|_| (StatusCode::BAD_REQUEST, Json(ErrorResponse::message("invalid image name".to_string()))))?;
-    let result = state
+    let report = state
         .get_docker_image_scan
         .execute(id, &parsed, &tag)
         .await
         .map_err(|e| application_error_response("failed to read docker image scan", e))?;
-    Ok(Json(result.map(DockerImageScanResultResponse::from)))
+    Ok(Json(report.into()))
 }
 
+/// Queues the scan and answers at once with its state; the GET above tells when it is done.
 pub(super) async fn scan_docker_image(
     State(state): State<AppState>,
     user: AuthUser,
     Path((id, image, tag)): Path<(Uuid, String, String)>,
-) -> Result<Json<DockerImageScanResultResponse>, (StatusCode, Json<ErrorResponse>)> {
+) -> Result<(StatusCode, Json<ScanReportResponse<DockerImageScanResultResponse>>), (StatusCode, Json<ErrorResponse>)> {
     let repo = load_repository(&state, id).await?;
     require_repository_access(&state, &user, repo.organization_id, id, repo.is_public, Role::Write, "run docker image scan").await.map_err(repository_access_error)?;
     let parsed = DockerImageName::parse(&image).map_err(|_| (StatusCode::BAD_REQUEST, Json(ErrorResponse::message("invalid image name".to_string()))))?;
-    let result = state
-        .scan_docker_image
-        .execute(id, &parsed, &tag, user.id)
+    state.request_scan.docker_tag(id, &parsed, &tag, ScanOrigin::Manual).await.map_err(|e| application_error_response("failed to queue the image scan", e))?;
+    let report = state
+        .get_docker_image_scan
+        .execute(id, &parsed, &tag)
         .await
-        .map_err(|e| application_error_response("failed to scan docker image", e))?;
-    Ok(Json(result.into()))
+        .map_err(|e| application_error_response("failed to read docker image scan", e))?;
+    Ok((StatusCode::ACCEPTED, Json(report.into())))
 }
 
 pub(super) async fn delete_docker_tag(
@@ -218,6 +232,7 @@ mod tests {
                 id: Uuid::new_v4(),
                 docker_manifest_id: manifest.id,
                 scanned_at: time::OffsetDateTime::now_utc(),
+                database_updated_at: None,
                 vulnerabilities: vec![DockerVulnerability {
                     id: "CVE-2024-0001".to_string(),
                     package_name: "openssl".to_string(),
@@ -226,6 +241,7 @@ mod tests {
                     severity: "HIGH".to_string(),
                     title: None,
                     primary_url: None,
+                    discovered_at: None,
                 }],
             })
             .await

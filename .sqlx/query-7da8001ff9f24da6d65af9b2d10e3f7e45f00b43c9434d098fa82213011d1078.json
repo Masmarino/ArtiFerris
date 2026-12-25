@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT max_login_attempts, login_attempt_window_seconds, session_ttl_hours, registration_enabled, seo_indexing_enabled, public_page_enabled, seo_indexing_blocked FROM system_settings WHERE organization_id = $1",
+  "query": "SELECT max_login_attempts, login_attempt_window_seconds, session_ttl_hours, registration_enabled, seo_indexing_enabled, public_page_enabled, seo_indexing_blocked, rescan_interval_hours FROM system_settings WHERE organization_id = $1",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,17 @@
             "name": "seo_indexing_blocked"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "rescan_interval_hours",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "system_settings",
+            "name": "rescan_interval_hours"
+          }
+        }
       }
     ],
     "parameters": {
@@ -93,8 +104,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "65247b2863c0108ca9b84a6601224dc19a760aa928300cf9a149e046d97627f9"
+  "hash": "7da8001ff9f24da6d65af9b2d10e3f7e45f00b43c9434d098fa82213011d1078"
 }

@@ -10,6 +10,7 @@ use axum::response::IntoResponse;
 use axum::routing::put;
 use axum::{Json, Router};
 use base64::Engine;
+use artiferris_domain::artifact_scan::ScanOrigin;
 use artiferris_domain::npm_package::{NpmPackageName, NpmVersion};
 use artiferris_domain::permission::Role;
 use serde::Deserialize;
@@ -182,14 +183,10 @@ async fn publish_to_repository(
 
     state.publish.execute(repository_id, name, &version, manifest, bytes::Bytes::from(tarball_bytes), bundle.as_deref(), &dist_tags, user_id).await.map_err(npm_error_response)?;
 
-    // Fire-and-forget. Errors are swallowed and a busy scanner skips it; the manual rescan is the way to recover.
-    let scan = state.scan_dependency_tree.clone();
-    let scan_repo_id = repository_id;
-    let scan_name = name.clone();
-    let scan_version = version.clone();
-    tokio::spawn(async move {
-        let _ = scan.execute_unless_busy(scan_repo_id, &scan_name, &scan_version).await;
-    });
+    // Only queued here. The version is published whatever happens, and the periodic scan picks up what was missed.
+    if let Err(e) = state.request_scan.npm_version(repository_id, name, &version, ScanOrigin::Published).await {
+        tracing::warn!("could not queue the scan of {}@{version_str}: {e}", name.as_str());
+    }
 
     Ok((StatusCode::CREATED, Json(json!({ "ok": true, "id": name.as_str(), "rev": Uuid::new_v4().to_string() }))))
 }
@@ -202,7 +199,7 @@ mod tests {
     use bytes::Bytes;
     use artiferris_application::use_cases::api_token::{CreateApiTokenUseCase, ListApiTokensUseCase, RevokeApiTokenUseCase, hash_api_token};
     use artiferris_application::use_cases::npm_audit::BulkAuditNpmPackagesUseCase;
-    use artiferris_application::use_cases::npm_dependency_scan::ScanDependencyTreeUseCase;
+    use artiferris_application::use_cases::artifact_scan::RequestArtifactScanUseCase;
     use artiferris_application::use_cases::npm_deprecate::DeprecateNpmVersionUseCase;
     use artiferris_application::use_cases::npm_dist_tags::{DeleteDistTagUseCase, ListDistTagsUseCase, SetDistTagUseCase};
     use artiferris_application::use_cases::npm_download::DownloadNpmTarballUseCase;
@@ -218,7 +215,6 @@ mod tests {
     use artiferris_infrastructure::http_npm_audit_client::HttpNpmAuditClient;
     use artiferris_infrastructure::http_remote_npm_registry::HttpRemoteNpmRegistry;
     use artiferris_infrastructure::postgres::api_token_repository::PostgresApiTokenRepository;
-    use artiferris_infrastructure::postgres::npm_dependency_audit_repository::PostgresDependencyAuditRepository;
     use artiferris_infrastructure::postgres::npm_package_repository::PostgresNpmPackageRepository;
     use artiferris_infrastructure::postgres::organization_repository::PostgresOrganizationRepository;
     use artiferris_infrastructure::postgres::package_repository_store::PostgresPackageRepositoryStore;
@@ -237,7 +233,6 @@ mod tests {
         let organizations: Arc<dyn artiferris_domain::organization::OrganizationRepositoryPort> = Arc::new(PostgresOrganizationRepository::new(pool.clone()));
         let npm_packages: Arc<dyn artiferris_domain::npm_package::NpmPackageRepositoryPort> = Arc::new(PostgresNpmPackageRepository::new(pool.clone()));
         let npm_audit: Arc<dyn artiferris_domain::npm_audit::NpmAuditPort> = Arc::new(HttpNpmAuditClient::new());
-        let dependency_audits: Arc<dyn artiferris_domain::npm_audit::DependencyAuditRepositoryPort> = Arc::new(PostgresDependencyAuditRepository::new(pool.clone()));
         let storage: Arc<dyn artiferris_domain::storage::StorageBackendPort> = Arc::new(FilesystemStorageBackend::new(root.to_path_buf()));
         let events: Arc<dyn artiferris_domain::audit::EventPublisherPort> = Arc::new(PostgresEventPublisher::new(pool.clone()));
         let remote_registry: Arc<dyn artiferris_domain::npm_remote::RemoteNpmRegistryPort> = Arc::new(HttpRemoteNpmRegistry::new());
@@ -262,7 +257,12 @@ mod tests {
             list_dist_tags: Arc::new(ListDistTagsUseCase::new(npm_packages.clone())),
             search: Arc::new(SearchNpmPackagesUseCase::new(npm_packages.clone())),
             bulk_audit: Arc::new(BulkAuditNpmPackagesUseCase::new(npm_audit.clone())),
-            scan_dependency_tree: Arc::new(ScanDependencyTreeUseCase::new(npm_packages.clone(), remote_registry.clone(), npm_audit.clone(), dependency_audits.clone())),
+            request_scan: Arc::new(RequestArtifactScanUseCase::new(
+                npm_packages.clone(),
+                Arc::new(artiferris_infrastructure::postgres::docker_manifest_repository::PostgresDockerManifestRepository::new(pool.clone())),
+                Arc::new(artiferris_infrastructure::postgres::artifact_scan_repository::PostgresScanQueue::new(pool.clone())),
+                Arc::default(),
+            )),
             create_api_token: Arc::new(CreateApiTokenUseCase::new(api_tokens.clone())),
             list_api_tokens: Arc::new(ListApiTokensUseCase::new(api_tokens.clone())),
             revoke_api_token: Arc::new(RevokeApiTokenUseCase::new(api_tokens.clone())),

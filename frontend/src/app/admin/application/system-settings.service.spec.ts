@@ -23,6 +23,7 @@ describe('SystemSettingsService', () => {
       max_login_attempts: 5,
       login_attempt_window_seconds: 60,
       session_ttl_hours: 1,
+      rescan_interval_hours: 24,
       registration_enabled: true,
       seo_indexing_enabled: false,
       seo_indexing_blocked: false,

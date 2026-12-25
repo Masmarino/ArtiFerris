@@ -67,8 +67,7 @@
       "docker_upload_too_large": "Il caricamento è più grande di quanto il registry accetti.",
       "upstream_integrity_mismatch": "L'archivio recuperato dal registry remoto non corrisponde al checksum dichiarato.",
       "invalid_system_settings": "Impostazioni di sistema non valide.",
-      "dependency_scan_busy": "Le scansioni delle dipendenze sono occupate, riprova tra un momento.",
-      "dependency_scan_rate_limited": "Una scansione è stata avviata per questo repository un momento fa: attendi prima di avviarne un'altra.",
+      "dependency_scan_rate_limited": "Questo artefatto è stato appena analizzato: attendi prima di rianalizzarlo.",
       "invalid_smtp_settings": "Impostazioni SMTP non valide.",
       "invalid_catalog_query": "Ricerca nel catalogo non valida.",
       "invalid_email": "Indirizzo e-mail non valido.",
@@ -889,7 +888,8 @@
       "run": "Avvia una scansione",
       "noneHeading": "Nessuna scansione",
       "noneMessage": "Una scansione verifica le vulnerabilità note dell'immagine.",
-      "imageHeading": "Scansione dell'immagine (tag {{ tag }})"
+      "imageHeading": "Scansione dell'immagine (tag {{ tag }})",
+      "database": "· database delle vulnerabilità del {{ date }}"
     },
     "danger": {
       "deletePackage": "Elimina tutte le versioni di <strong>{{ name }}</strong> e non può essere annullato.",
@@ -928,6 +928,30 @@
       "imageHeading": "Elimina l'immagine",
       "packageFailed": "Impossibile eliminare il pacchetto.",
       "imageFailed": "Impossibile eliminare l'immagine."
+    },
+    "scanState": {
+      "not_scanned": "Non analizzato",
+      "pending": "In attesa",
+      "scanning": "Analisi in corso",
+      "failed": "Analisi non riuscita",
+      "unsupported": "Non analizzabile",
+      "notice": {
+        "pending": "Analisi in attesa, richiesta il {{ date }}.",
+        "scanning": "Analisi in corso dal {{ date }}.",
+        "failed": "L'ultima analisi non è riuscita il {{ date }}: {{ reason }}",
+        "previousResult": "Il risultato seguente è quello dell'analisi precedente."
+      },
+      "reasons": {
+        "unsupported": "Questo tipo di artefatto non può essere analizzato.",
+        "timed_out": "l'analisi ha richiesto troppo tempo.",
+        "database_unavailable": "il database delle vulnerabilità non è raggiungibile.",
+        "registry_unavailable": "il registro npm pubblico non è raggiungibile.",
+        "interrupted": "il server si è arrestato durante l'analisi.",
+        "artifact_unavailable": "non è stato possibile leggere l'artefatto.",
+        "scanner_error": "lo strumento di analisi ha riscontrato un errore."
+      },
+      "new": "Nuova",
+      "newHint": "Segnalata dal {{ date }}, assente dalle analisi precedenti."
     }
   },
   "publicRepo": {
@@ -1138,7 +1162,8 @@
         "registration_enabled": "Registrazione aperta",
         "seo_indexing_enabled": "Indicizzazione da parte dei motori di ricerca",
         "seo_indexing_blocked": "Motori di ricerca bloccati",
-        "public_page_enabled": "Pagina pubblica"
+        "public_page_enabled": "Pagina pubblica",
+        "rescan_interval_hours": "Intervallo di rianalisi (h)"
       },
       "details": {
         "via": "Tramite {{ method }}",
@@ -1403,7 +1428,10 @@
       "publicPageHintInstance": "Disattivata, il catalogo pubblico dell'intera istanza è chiuso: nessuna pagina viene servita e l'indicizzazione è disattivata.",
       "blockIndexing": "Blocca i motori di ricerca per questa organizzazione",
       "blockIndexingHint": "Le pagine restano visibili, ma inviano «noindex» e non compaiono nella sitemap.",
-      "saved": "Impostazioni salvate."
+      "saved": "Impostazioni salvate.",
+      "rescan": "Analisi delle vulnerabilità",
+      "rescanInterval": "Intervallo di rianalisi (ore)",
+      "rescanHint": "Le versioni e le immagini con un tag o ancora scaricate vengono rianalizzate a questo intervallo, in tutta l'istanza. 0 disattiva la rianalisi."
     }
   },
   "notFound": {

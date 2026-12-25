@@ -113,6 +113,9 @@ impl NpmPackageRepositoryPort for FakePackages {
         self.capped_summaries_returned.fetch_add(all.len(), Ordering::Relaxed);
         Ok(all)
     }
+    async fn find_version_by_id(&self, id: Uuid) -> Result<Option<NpmPackageVersion>, DomainError> {
+        Ok(self.versions.lock().unwrap().values().find(|v| v.id == id).cloned())
+    }
     async fn find_version(&self, npm_package_id: Uuid, version: &NpmVersion) -> Result<Option<NpmPackageVersion>, DomainError> {
         self.manifests_read.fetch_add(1, Ordering::Relaxed);
         Ok(self.versions.lock().unwrap().get(&(npm_package_id, version.as_str())).cloned())
@@ -249,6 +252,8 @@ pub struct FakeRemoteRegistry {
     pub metadata_fetches: AtomicUsize,
     /// How long every metadata fetch takes.
     pub metadata_delay: Mutex<std::time::Duration>,
+    /// Packages whose metadata cannot be fetched, as opposed to those that do not exist.
+    pub failing_packages: Mutex<std::collections::HashSet<String>>,
     /// When set, a tarball fetch waits for a permit before it answers.
     pub tarball_gate: Mutex<Option<std::sync::Arc<tokio::sync::Semaphore>>>,
 }
@@ -262,6 +267,7 @@ impl FakeRemoteRegistry {
             tarball_fetches: AtomicUsize::new(0),
             metadata_fetches: AtomicUsize::new(0),
             metadata_delay: Mutex::new(std::time::Duration::ZERO),
+            failing_packages: Mutex::new(std::collections::HashSet::new()),
             tarball_gate: Mutex::new(None),
         }
     }
@@ -284,6 +290,9 @@ impl RemoteNpmRegistryPort for FakeRemoteRegistry {
         let delay = *self.metadata_delay.lock().unwrap();
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
+        }
+        if self.failing_packages.lock().unwrap().contains(package_name.as_str()) {
+            return Err(DomainError::Infrastructure("registry down".to_string()));
         }
         if let Some(packument) = self.per_package.lock().unwrap().get(package_name.as_str()) {
             return Ok(Some(packument.clone()));
@@ -404,17 +413,6 @@ impl artiferris_domain::npm_audit::DependencyAuditRepositoryPort for FakeDepende
             .filter(|r| r.npm_package_version_id == npm_package_version_id)
             .max_by_key(|r| r.scanned_at)
             .cloned())
-    }
-
-    async fn find_latest_for_versions(
-        &self,
-        npm_package_version_ids: &[Uuid],
-    ) -> Result<Vec<artiferris_domain::npm_audit::DependencyAuditResult>, DomainError> {
-        let saved = self.saved.lock().unwrap();
-        Ok(npm_package_version_ids
-            .iter()
-            .filter_map(|id| saved.iter().filter(|r| r.npm_package_version_id == *id).max_by_key(|r| r.scanned_at).cloned())
-            .collect())
     }
 }
 

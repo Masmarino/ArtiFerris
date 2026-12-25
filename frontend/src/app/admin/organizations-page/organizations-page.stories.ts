@@ -121,6 +121,7 @@ function fakeDetailServices() {
         max_login_attempts: 5,
         login_attempt_window_seconds: 900,
         session_ttl_hours: 24,
+        rescan_interval_hours: 24,
         registration_enabled: true,
         seo_indexing_enabled: false,
         seo_indexing_blocked: false,

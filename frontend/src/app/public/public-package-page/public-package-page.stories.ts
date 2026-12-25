@@ -19,6 +19,7 @@ import type {
   RepositoryFormat,
   RepositorySummary,
 } from '../../repositories/domain/repository.entity'
+import { NOT_SCANNED, UNSCANNED } from '../../repositories/domain/scan.fixtures'
 
 const REPO: RepositorySummary = {
   id: 'repo-1',
@@ -44,6 +45,7 @@ const NPM_DETAILS: NpmPackageDetails = {
       deprecated: false,
       deprecated_message: null,
       shasum: 'abc',
+      ...UNSCANNED,
       provenance: { status: 'unverified', predicate_type: 'https://slsa.dev/provenance/v1' },
     },
     {
@@ -53,6 +55,7 @@ const NPM_DETAILS: NpmPackageDetails = {
       deprecated: false,
       deprecated_message: null,
       shasum: 'def',
+      ...UNSCANNED,
       provenance: null,
     },
   ],
@@ -76,6 +79,7 @@ const DOCKER_DETAILS: DockerImageDetails = {
       tag: 'latest',
       digest: 'sha256:abcdef0123456789',
       media_type: 'application/vnd.oci.image.manifest.v1+json',
+      ...UNSCANNED,
       created_at: '2026-09-01T00:00:00Z',
       size_bytes: 48_234_496,
     },
@@ -83,6 +87,7 @@ const DOCKER_DETAILS: DockerImageDetails = {
       tag: 'v1.0.0',
       digest: 'sha256:0123456789abcdef',
       media_type: 'application/vnd.oci.image.manifest.v1+json',
+      ...UNSCANNED,
       created_at: '2026-08-01T00:00:00Z',
       size_bytes: null,
     },
@@ -112,8 +117,8 @@ function fakeRepositories(
     npmPackageDetails: () => of(NPM_DETAILS),
     dockerImageDetails: () => of(DOCKER_DETAILS),
     npmPackageAudit: () => of([]),
-    getDependencyAudit: () => of(null),
-    getDockerImageScan: () => of(null),
+    getDependencyAudit: () => of(NOT_SCANNED),
+    getDockerImageScan: () => of(NOT_SCANNED),
     ...overrides,
   }
 }

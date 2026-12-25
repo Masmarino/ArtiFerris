@@ -18,8 +18,8 @@ impl PostgresSystemSettingsRepository {
 
 pub(crate) async fn update_settings<'e>(executor: impl sqlx::PgExecutor<'e>, organization_id: Uuid, settings: &SystemSettings) -> Result<(), DomainError> {
     sqlx::query!(
-        "INSERT INTO system_settings (organization_id, max_login_attempts, login_attempt_window_seconds, session_ttl_hours, registration_enabled, seo_indexing_enabled, public_page_enabled, seo_indexing_blocked) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+        "INSERT INTO system_settings (organization_id, max_login_attempts, login_attempt_window_seconds, session_ttl_hours, registration_enabled, seo_indexing_enabled, public_page_enabled, seo_indexing_blocked, rescan_interval_hours) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
          ON CONFLICT (organization_id) DO UPDATE SET \
          max_login_attempts = EXCLUDED.max_login_attempts, \
          login_attempt_window_seconds = EXCLUDED.login_attempt_window_seconds, \
@@ -27,7 +27,8 @@ pub(crate) async fn update_settings<'e>(executor: impl sqlx::PgExecutor<'e>, org
          registration_enabled = EXCLUDED.registration_enabled, \
          seo_indexing_enabled = EXCLUDED.seo_indexing_enabled, \
          public_page_enabled = EXCLUDED.public_page_enabled, \
-         seo_indexing_blocked = EXCLUDED.seo_indexing_blocked",
+         seo_indexing_blocked = EXCLUDED.seo_indexing_blocked, \
+         rescan_interval_hours = EXCLUDED.rescan_interval_hours",
         organization_id,
         settings.max_login_attempts,
         settings.login_attempt_window_seconds,
@@ -36,6 +37,7 @@ pub(crate) async fn update_settings<'e>(executor: impl sqlx::PgExecutor<'e>, org
         settings.seo_indexing_enabled,
         settings.public_page_enabled,
         settings.seo_indexing_blocked,
+        settings.rescan_interval_hours,
     )
     .execute(executor)
     .await
@@ -47,7 +49,7 @@ pub(crate) async fn update_settings<'e>(executor: impl sqlx::PgExecutor<'e>, org
 impl SystemSettingsPort for PostgresSystemSettingsRepository {
     async fn get(&self, organization_id: Uuid) -> Result<SystemSettings, DomainError> {
         let row = sqlx::query!(
-            "SELECT max_login_attempts, login_attempt_window_seconds, session_ttl_hours, registration_enabled, seo_indexing_enabled, public_page_enabled, seo_indexing_blocked FROM system_settings WHERE organization_id = $1",
+            "SELECT max_login_attempts, login_attempt_window_seconds, session_ttl_hours, registration_enabled, seo_indexing_enabled, public_page_enabled, seo_indexing_blocked, rescan_interval_hours FROM system_settings WHERE organization_id = $1",
             organization_id
         )
         .fetch_optional(&self.pool)
@@ -62,6 +64,7 @@ impl SystemSettingsPort for PostgresSystemSettingsRepository {
                 seo_indexing_enabled: row.seo_indexing_enabled,
                 public_page_enabled: row.public_page_enabled,
                 seo_indexing_blocked: row.seo_indexing_blocked,
+                rescan_interval_hours: row.rescan_interval_hours,
             },
             None => SystemSettings::defaults(),
         })
@@ -90,7 +93,7 @@ mod tests {
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
     async fn update_then_get_round_trips_the_new_values(pool: sqlx::PgPool) {
         let repo = PostgresSystemSettingsRepository::new(pool);
-        let updated = SystemSettings { max_login_attempts: 5, login_attempt_window_seconds: 60, session_ttl_hours: 24, registration_enabled: false, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true };
+        let updated = SystemSettings { max_login_attempts: 5, login_attempt_window_seconds: 60, session_ttl_hours: 24, registration_enabled: false, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true, rescan_interval_hours: 6 };
 
         repo.update(artiferris_domain::organization::PUBLIC_ORGANIZATION_ID, &updated, None).await.unwrap();
 
@@ -100,8 +103,8 @@ mod tests {
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
     async fn a_second_update_overwrites_the_first_rather_than_inserting_a_row(pool: sqlx::PgPool) {
         let repo = PostgresSystemSettingsRepository::new(pool);
-        repo.update(artiferris_domain::organization::PUBLIC_ORGANIZATION_ID, &SystemSettings { max_login_attempts: 5, login_attempt_window_seconds: 60, session_ttl_hours: 24, registration_enabled: true, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true }, None).await.unwrap();
-        repo.update(artiferris_domain::organization::PUBLIC_ORGANIZATION_ID, &SystemSettings { max_login_attempts: 20, login_attempt_window_seconds: 120, session_ttl_hours: 48, registration_enabled: false, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true }, None).await.unwrap();
+        repo.update(artiferris_domain::organization::PUBLIC_ORGANIZATION_ID, &SystemSettings { max_login_attempts: 5, login_attempt_window_seconds: 60, session_ttl_hours: 24, registration_enabled: true, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true, rescan_interval_hours: 6 }, None).await.unwrap();
+        repo.update(artiferris_domain::organization::PUBLIC_ORGANIZATION_ID, &SystemSettings { max_login_attempts: 20, login_attempt_window_seconds: 120, session_ttl_hours: 48, registration_enabled: false, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true, rescan_interval_hours: 6 }, None).await.unwrap();
 
         let count: i64 = sqlx::query_scalar!("SELECT COUNT(*) FROM system_settings").fetch_one(&repo.pool).await.unwrap().unwrap();
         assert_eq!(count, 1);
@@ -123,7 +126,7 @@ mod tests {
     #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
     async fn a_pre_migration_singleton_row_is_reattached_to_the_public_organization(pool: sqlx::PgPool) {
         let repo = PostgresSystemSettingsRepository::new(pool.clone());
-        repo.update(artiferris_domain::organization::PUBLIC_ORGANIZATION_ID, &SystemSettings { max_login_attempts: 7, login_attempt_window_seconds: 90, session_ttl_hours: 6, registration_enabled: false, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true }, None).await.unwrap();
+        repo.update(artiferris_domain::organization::PUBLIC_ORGANIZATION_ID, &SystemSettings { max_login_attempts: 7, login_attempt_window_seconds: 90, session_ttl_hours: 6, registration_enabled: false, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true, rescan_interval_hours: 6 }, None).await.unwrap();
 
         let row: (uuid::Uuid,) = sqlx::query_as("SELECT organization_id FROM system_settings").fetch_one(&pool).await.unwrap();
         assert_eq!(row.0, artiferris_domain::organization::PUBLIC_ORGANIZATION_ID);
@@ -139,7 +142,7 @@ mod tests {
         .await
         .unwrap();
 
-        repo.update(other_org_id, &SystemSettings { max_login_attempts: 3, login_attempt_window_seconds: 30, session_ttl_hours: 2, registration_enabled: false, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true }, None).await.unwrap();
+        repo.update(other_org_id, &SystemSettings { max_login_attempts: 3, login_attempt_window_seconds: 30, session_ttl_hours: 2, registration_enabled: false, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true, rescan_interval_hours: 6 }, None).await.unwrap();
 
         assert_eq!(repo.get(artiferris_domain::organization::PUBLIC_ORGANIZATION_ID).await.unwrap(), SystemSettings::defaults(), "the public organization's settings must be untouched");
         assert_eq!(repo.get(other_org_id).await.unwrap().max_login_attempts, 3);

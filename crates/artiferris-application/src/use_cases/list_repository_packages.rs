@@ -2,41 +2,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use time::OffsetDateTime;
+use artiferris_domain::artifact_scan::{ArtifactScan, ScanQueuePort, ScanTarget};
 use artiferris_domain::docker_registry::DockerManifestRepositoryPort;
-use artiferris_domain::docker_scan::DockerImageScanRepositoryPort;
-use artiferris_domain::npm_audit::DependencyAuditRepositoryPort;
 use artiferris_domain::npm_package::NpmPackageRepositoryPort;
 use artiferris_domain::package_repository::RepositoryFormat;
 use uuid::Uuid;
 
 use crate::error::ApplicationError;
-
-/// Vulnerability counts from the latest scan or audit, bucketed into the 4 severities the UI shows. Other severities
-/// are dropped.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct VulnerabilitySummary {
-    pub critical: i64,
-    pub high: i64,
-    pub medium: i64,
-    pub low: i64,
-}
-
-impl VulnerabilitySummary {
-    /// Case-insensitive; treats npm's "moderate" the same as Trivy's "medium" — same tier, different vocabulary.
-    fn count<'a>(severities: impl Iterator<Item = &'a str>) -> Self {
-        let mut summary = Self::default();
-        for raw in severities {
-            match raw.to_ascii_lowercase().as_str() {
-                "critical" => summary.critical += 1,
-                "high" => summary.high += 1,
-                "medium" | "moderate" => summary.medium += 1,
-                "low" => summary.low += 1,
-                _ => {}
-            }
-        }
-        summary
-    }
-}
 
 pub struct NpmPackageTreeVersion {
     pub version: String,
@@ -51,8 +23,8 @@ pub struct NpmPackageTreeEntry {
     pub versions: Vec<NpmPackageTreeVersion>,
     /// The package has more versions than are listed.
     pub truncated: bool,
-    /// From the most-recently-published version's dependency audit — absent (all zeros) if that version was never audited.
-    pub vulnerability_summary: VulnerabilitySummary,
+    /// Of the most recently published version. `None` if a scan was never asked for.
+    pub scan: Option<ArtifactScan>,
 }
 
 pub struct DockerImageTreeEntry {
@@ -61,8 +33,8 @@ pub struct DockerImageTreeEntry {
     pub tags: Vec<String>,
     /// The image has more tags than are listed.
     pub truncated: bool,
-    /// From the most-recently-updated tag's scan — absent (all zeros) if that manifest was never scanned.
-    pub vulnerability_summary: VulnerabilitySummary,
+    /// Of the most recently updated tag. `None` if a scan was never asked for.
+    pub scan: Option<ArtifactScan>,
 }
 
 pub enum RepositoryPackageTree {
@@ -82,19 +54,17 @@ pub const MAX_TAGS_PER_IMAGE_IN_LIST: usize = 100;
 
 pub struct ListRepositoryPackagesUseCase {
     npm_packages: Arc<dyn NpmPackageRepositoryPort>,
-    npm_dependency_audits: Arc<dyn DependencyAuditRepositoryPort>,
     docker_manifests: Arc<dyn DockerManifestRepositoryPort>,
-    docker_image_scans: Arc<dyn DockerImageScanRepositoryPort>,
+    scans: Arc<dyn ScanQueuePort>,
 }
 
 impl ListRepositoryPackagesUseCase {
     pub fn new(
         npm_packages: Arc<dyn NpmPackageRepositoryPort>,
-        npm_dependency_audits: Arc<dyn DependencyAuditRepositoryPort>,
         docker_manifests: Arc<dyn DockerManifestRepositoryPort>,
-        docker_image_scans: Arc<dyn DockerImageScanRepositoryPort>,
+        scans: Arc<dyn ScanQueuePort>,
     ) -> Self {
-        Self { npm_packages, npm_dependency_audits, docker_manifests, docker_image_scans }
+        Self { npm_packages, docker_manifests, scans }
     }
 
     pub async fn execute(&self, repository_id: Uuid, format: RepositoryFormat, after: Option<&str>, limit: usize) -> Result<RepositoryPackagesPage, ApplicationError> {
@@ -132,20 +102,15 @@ impl ListRepositoryPackagesUseCase {
                 latest_version_id_by_package.insert(*package_id, latest.id);
             }
         }
-        let latest_version_ids: Vec<Uuid> = latest_version_id_by_package.values().copied().collect();
-        let audits = self.npm_dependency_audits.find_latest_for_versions(&latest_version_ids).await?;
-        let audit_by_version: HashMap<Uuid, _> = audits.into_iter().map(|a| (a.npm_package_version_id, a)).collect();
+        let latest_versions: Vec<ScanTarget> = latest_version_id_by_package.values().copied().map(ScanTarget::NpmVersion).collect();
+        let mut scan_by_target = self.scans_by_target(&latest_versions).await?;
 
         let mut entries = Vec::with_capacity(packages.len());
         for package in packages {
             let mut versions = versions_by_package.remove(&package.id).unwrap_or_default();
             let truncated = versions.len() > MAX_VERSIONS_PER_PACKAGE_IN_LIST;
             versions.truncate(MAX_VERSIONS_PER_PACKAGE_IN_LIST);
-            let vulnerability_summary = latest_version_id_by_package
-                .get(&package.id)
-                .and_then(|version_id| audit_by_version.get(version_id))
-                .map(|audit| VulnerabilitySummary::count(audit.findings.iter().map(|f| f.advisory.severity.as_str())))
-                .unwrap_or_default();
+            let scan = latest_version_id_by_package.get(&package.id).and_then(|version_id| scan_by_target.remove(&ScanTarget::NpmVersion(*version_id)));
             entries.push(NpmPackageTreeEntry {
                 name: package.name.as_str().to_string(),
                 versions: versions
@@ -158,7 +123,7 @@ impl ListRepositoryPackagesUseCase {
                     })
                     .collect(),
                 truncated,
-                vulnerability_summary,
+                scan,
             });
         }
         Ok((entries, more))
@@ -178,9 +143,8 @@ impl ListRepositoryPackagesUseCase {
         let latest_manifests = self.docker_manifests.list_latest_manifest_id_per_image(repository_id, &image_names).await?;
         let latest_manifest_id_by_image: HashMap<String, Uuid> =
             latest_manifests.iter().map(|(name, id)| (name.as_str().to_string(), *id)).collect();
-        let manifest_ids: Vec<Uuid> = latest_manifests.into_iter().map(|(_, id)| id).collect();
-        let scans = self.docker_image_scans.find_latest_for_manifests(&manifest_ids).await?;
-        let scan_by_manifest: HashMap<Uuid, _> = scans.into_iter().map(|s| (s.docker_manifest_id, s)).collect();
+        let manifests: Vec<ScanTarget> = latest_manifests.into_iter().map(|(_, id)| ScanTarget::DockerManifest(id)).collect();
+        let mut scan_by_target = self.scans_by_target(&manifests).await?;
 
         let mut sorted_names: Vec<String> = tags_by_image.keys().cloned().collect();
         sorted_names.sort();
@@ -190,35 +154,34 @@ impl ListRepositoryPackagesUseCase {
             let truncated = tags.len() > MAX_TAGS_PER_IMAGE_IN_LIST;
             tags.truncate(MAX_TAGS_PER_IMAGE_IN_LIST);
             tags.sort();
-            let vulnerability_summary = latest_manifest_id_by_image
-                .get(&image_name)
-                .and_then(|manifest_id| scan_by_manifest.get(manifest_id))
-                .map(|scan| VulnerabilitySummary::count(scan.vulnerabilities.iter().map(|v| v.severity.as_str())))
-                .unwrap_or_default();
-            entries.push(DockerImageTreeEntry { image_name, tags, truncated, vulnerability_summary });
+            let scan = latest_manifest_id_by_image.get(&image_name).and_then(|manifest_id| scan_by_target.remove(&ScanTarget::DockerManifest(*manifest_id)));
+            entries.push(DockerImageTreeEntry { image_name, tags, truncated, scan });
         }
         Ok((entries, more))
+    }
+
+    async fn scans_by_target(&self, targets: &[ScanTarget]) -> Result<HashMap<ScanTarget, ArtifactScan>, ApplicationError> {
+        Ok(self.scans.find_many(targets).await?.into_iter().map(|scan| (scan.target, scan)).collect())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::use_cases::docker_test_support::{FakeDockerImageScanResults, FakeDockerManifestRepository};
-    use crate::use_cases::npm_test_support::{FakeDependencyAuditResults, FakePackages};
+    use crate::use_cases::artifact_scan_test_support::FakeScanQueue;
+    use crate::use_cases::docker_test_support::FakeDockerManifestRepository;
+    use crate::use_cases::npm_test_support::FakePackages;
     use time::Duration;
     use artiferris_domain::docker_registry::{Digest, DockerImageName, DockerManifest, DockerMediaType};
-    use artiferris_domain::docker_scan::{DockerImageScanResult, DockerVulnerability};
-    use artiferris_domain::npm_audit::{DependencyAuditFinding, DependencyAuditResult, NpmAdvisory};
+    use artiferris_domain::artifact_scan::VulnerabilityCounts;
     use artiferris_domain::npm_package::{NpmPackage, NpmPackageName, NpmPackageOrigin, NpmPackageVersion, NpmVersion};
 
     fn build_use_case(
         packages: Arc<FakePackages>,
-        audits: Arc<FakeDependencyAuditResults>,
         manifests: Arc<FakeDockerManifestRepository>,
-        scans: Arc<FakeDockerImageScanResults>,
+        scans: Arc<FakeScanQueue>,
     ) -> ListRepositoryPackagesUseCase {
-        ListRepositoryPackagesUseCase::new(packages, audits, manifests, scans)
+        ListRepositoryPackagesUseCase::new(packages, manifests, scans)
     }
 
     fn sample_npm_package(repository_id: Uuid, name: &str) -> NpmPackage {
@@ -277,9 +240,8 @@ mod tests {
 
         let use_case = build_use_case(
             packages,
-            Arc::new(FakeDependencyAuditResults::new()),
             Arc::new(FakeDockerManifestRepository::new()),
-            Arc::new(FakeDockerImageScanResults::new()),
+            Arc::new(FakeScanQueue::new()),
         );
         let tree = use_case.execute(repository_id, RepositoryFormat::Npm, None, MAX_PACKAGES_PER_PAGE).await.unwrap().tree;
 
@@ -302,9 +264,8 @@ mod tests {
 
         let use_case = build_use_case(
             Arc::new(FakePackages::new()),
-            Arc::new(FakeDependencyAuditResults::new()),
             manifests,
-            Arc::new(FakeDockerImageScanResults::new()),
+            Arc::new(FakeScanQueue::new()),
         );
         let tree = use_case.execute(repository_id, RepositoryFormat::Docker, None, MAX_PACKAGES_PER_PAGE).await.unwrap().tree;
 
@@ -314,68 +275,12 @@ mod tests {
         assert_eq!(entries[0].tags, vec!["1.0.0".to_string(), "latest".to_string()]);
     }
 
-    fn vuln(severity: &str) -> DockerVulnerability {
-        DockerVulnerability {
-            id: format!("CVE-{severity}"),
-            package_name: "libfoo".to_string(),
-            installed_version: "1.0.0".to_string(),
-            fixed_version: None,
-            severity: severity.to_string(),
-            title: None,
-            primary_url: None,
-        }
-    }
-
-    fn finding(severity: &str) -> DependencyAuditFinding {
-        DependencyAuditFinding {
-            dependency_name: "left-pad".to_string(),
-            dependency_version: "1.0.0".to_string(),
-            advisory: NpmAdvisory {
-                id: 1,
-                url: "https://example.com".to_string(),
-                title: "x".to_string(),
-                severity: severity.to_string(),
-                vulnerable_versions: "*".to_string(),
-                cwe: vec![],
-                cvss_score: None,
-            },
-        }
-    }
+    const COUNTS: VulnerabilityCounts = VulnerabilityCounts { critical: 1, high: 2, medium: 0, low: 1 };
 
     #[tokio::test]
-    async fn docker_image_summary_counts_the_latest_tags_scan_by_severity_and_drops_unknown() {
+    async fn a_docker_image_shows_the_scan_of_its_most_recently_updated_tag() {
         let manifests = Arc::new(FakeDockerManifestRepository::new());
-        let scans = Arc::new(FakeDockerImageScanResults::new());
-        let repository_id = Uuid::new_v4();
-        let name = DockerImageName::parse("my-app").unwrap();
-        let manifest = docker_manifest(repository_id, &name);
-        manifests.insert_manifest(&manifest, &[]).await.unwrap();
-        manifests.set_tag(repository_id, &name, "latest", manifest.id).await.unwrap();
-        scans
-            .save(&DockerImageScanResult {
-                id: Uuid::new_v4(),
-                docker_manifest_id: manifest.id,
-                scanned_at: OffsetDateTime::now_utc(),
-                vulnerabilities: vec![vuln("CRITICAL"), vuln("HIGH"), vuln("HIGH"), vuln("low"), vuln("UNKNOWN")],
-            })
-            .await
-            .unwrap();
-
-        let use_case = build_use_case(Arc::new(FakePackages::new()), Arc::new(FakeDependencyAuditResults::new()), manifests, scans);
-        let tree = use_case.execute(repository_id, RepositoryFormat::Docker, None, MAX_PACKAGES_PER_PAGE).await.unwrap().tree;
-
-        let RepositoryPackageTree::Docker(entries) = tree else { panic!("expected a docker tree") };
-        let summary = &entries[0].vulnerability_summary;
-        assert_eq!(summary.critical, 1);
-        assert_eq!(summary.high, 2);
-        assert_eq!(summary.medium, 0);
-        assert_eq!(summary.low, 1);
-    }
-
-    #[tokio::test]
-    async fn docker_image_summary_follows_the_most_recently_updated_tag_not_an_older_one() {
-        let manifests = Arc::new(FakeDockerManifestRepository::new());
-        let scans = Arc::new(FakeDockerImageScanResults::new());
+        let scans = Arc::new(FakeScanQueue::new());
         let repository_id = Uuid::new_v4();
         let name = DockerImageName::parse("my-app").unwrap();
         let old_manifest = docker_manifest(repository_id, &name);
@@ -385,49 +290,20 @@ mod tests {
         manifests.insert_manifest(&new_manifest, &[]).await.unwrap();
         manifests.set_tag(repository_id, &name, "1.0.0", old_manifest.id).await.unwrap();
         manifests.set_tag(repository_id, &name, "latest", new_manifest.id).await.unwrap();
-        scans
-            .save(&DockerImageScanResult { id: Uuid::new_v4(), docker_manifest_id: old_manifest.id, scanned_at: OffsetDateTime::now_utc(), vulnerabilities: vec![vuln("CRITICAL")] })
-            .await
-            .unwrap();
-        scans
-            .save(&DockerImageScanResult { id: Uuid::new_v4(), docker_manifest_id: new_manifest.id, scanned_at: OffsetDateTime::now_utc(), vulnerabilities: vec![vuln("LOW")] })
-            .await
-            .unwrap();
+        scans.set_scanned(ScanTarget::DockerManifest(old_manifest.id), VulnerabilityCounts { critical: 9, ..COUNTS }, OffsetDateTime::now_utc());
+        scans.set_scanned(ScanTarget::DockerManifest(new_manifest.id), COUNTS, OffsetDateTime::now_utc());
 
-        let use_case = build_use_case(Arc::new(FakePackages::new()), Arc::new(FakeDependencyAuditResults::new()), manifests, scans);
+        let use_case = build_use_case(Arc::new(FakePackages::new()), manifests, scans);
         let tree = use_case.execute(repository_id, RepositoryFormat::Docker, None, MAX_PACKAGES_PER_PAGE).await.unwrap().tree;
 
         let RepositoryPackageTree::Docker(entries) = tree else { panic!("expected a docker tree") };
-        let summary = &entries[0].vulnerability_summary;
-        assert_eq!(summary.critical, 0, "must not pick up the older tag's scan");
-        assert_eq!(summary.low, 1);
+        assert_eq!(entries[0].scan.as_ref().unwrap().vulnerabilities, Some(COUNTS));
     }
 
     #[tokio::test]
-    async fn docker_image_never_scanned_gets_an_all_zero_summary() {
-        let manifests = Arc::new(FakeDockerManifestRepository::new());
-        let repository_id = Uuid::new_v4();
-        let name = DockerImageName::parse("my-app").unwrap();
-        let manifest = docker_manifest(repository_id, &name);
-        manifests.insert_manifest(&manifest, &[]).await.unwrap();
-        manifests.set_tag(repository_id, &name, "latest", manifest.id).await.unwrap();
-
-        let use_case = build_use_case(
-            Arc::new(FakePackages::new()),
-            Arc::new(FakeDependencyAuditResults::new()),
-            manifests,
-            Arc::new(FakeDockerImageScanResults::new()),
-        );
-        let tree = use_case.execute(repository_id, RepositoryFormat::Docker, None, MAX_PACKAGES_PER_PAGE).await.unwrap().tree;
-
-        let RepositoryPackageTree::Docker(entries) = tree else { panic!("expected a docker tree") };
-        assert_eq!(entries[0].vulnerability_summary, VulnerabilitySummary::default());
-    }
-
-    #[tokio::test]
-    async fn npm_package_summary_comes_from_the_newest_versions_audit_not_an_older_one() {
+    async fn an_npm_package_shows_the_scan_of_its_newest_version() {
         let packages = Arc::new(FakePackages::new());
-        let audits = Arc::new(FakeDependencyAuditResults::new());
+        let scans = Arc::new(FakeScanQueue::new());
         let repository_id = Uuid::new_v4();
         let package = sample_npm_package(repository_id, "left-pad");
         packages.create_package(&package).await.unwrap();
@@ -436,44 +312,34 @@ mod tests {
         let newer = sample_npm_version(package.id, "1.1.0");
         packages.insert_version(&older).await.unwrap();
         packages.insert_version(&newer).await.unwrap();
-        audits
-            .save(&DependencyAuditResult { id: Uuid::new_v4(), npm_package_version_id: older.id, scanned_at: OffsetDateTime::now_utc(), packages_scanned: 1, truncated: false, findings: vec![finding("critical")] })
-            .await
-            .unwrap();
-        audits
-            .save(&DependencyAuditResult {
-                id: Uuid::new_v4(),
-                npm_package_version_id: newer.id,
-                scanned_at: OffsetDateTime::now_utc(),
-                packages_scanned: 1,
-                truncated: false,
-                findings: vec![finding("moderate"), finding("moderate")],
-            })
-            .await
-            .unwrap();
+        scans.set_scanned(ScanTarget::NpmVersion(older.id), VulnerabilityCounts { critical: 9, ..COUNTS }, OffsetDateTime::now_utc());
+        scans.set_scanned(ScanTarget::NpmVersion(newer.id), COUNTS, OffsetDateTime::now_utc());
 
-        let use_case = build_use_case(packages, audits, Arc::new(FakeDockerManifestRepository::new()), Arc::new(FakeDockerImageScanResults::new()));
+        let use_case = build_use_case(packages, Arc::new(FakeDockerManifestRepository::new()), scans);
         let tree = use_case.execute(repository_id, RepositoryFormat::Npm, None, MAX_PACKAGES_PER_PAGE).await.unwrap().tree;
 
         let RepositoryPackageTree::Npm(entries) = tree else { panic!("expected an npm tree") };
-        let summary = &entries[0].vulnerability_summary;
-        assert_eq!(summary.critical, 0, "must not pick up the older version's audit");
-        assert_eq!(summary.medium, 2, "npm's \"moderate\" must bucket into the same tier as Trivy's \"medium\"");
+        assert_eq!(entries[0].scan.as_ref().unwrap().vulnerabilities, Some(COUNTS));
     }
 
     #[tokio::test]
-    async fn npm_package_never_audited_gets_an_all_zero_summary() {
+    async fn what_was_never_scanned_does_not_read_as_healthy() {
         let packages = Arc::new(FakePackages::new());
+        let manifests = Arc::new(FakeDockerManifestRepository::new());
         let repository_id = Uuid::new_v4();
         let package = sample_npm_package(repository_id, "left-pad");
         packages.create_package(&package).await.unwrap();
         packages.insert_version(&sample_npm_version(package.id, "1.0.0")).await.unwrap();
+        let name = DockerImageName::parse("my-app").unwrap();
+        let manifest = docker_manifest(repository_id, &name);
+        manifests.insert_manifest(&manifest, &[]).await.unwrap();
+        manifests.set_tag(repository_id, &name, "latest", manifest.id).await.unwrap();
+        let use_case = build_use_case(packages, manifests, Arc::new(FakeScanQueue::new()));
 
-        let use_case = build_use_case(packages, Arc::new(FakeDependencyAuditResults::new()), Arc::new(FakeDockerManifestRepository::new()), Arc::new(FakeDockerImageScanResults::new()));
-        let tree = use_case.execute(repository_id, RepositoryFormat::Npm, None, MAX_PACKAGES_PER_PAGE).await.unwrap().tree;
+        let RepositoryPackageTree::Npm(npm) = use_case.execute(repository_id, RepositoryFormat::Npm, None, 10).await.unwrap().tree else { panic!("expected an npm tree") };
+        let RepositoryPackageTree::Docker(docker) = use_case.execute(repository_id, RepositoryFormat::Docker, None, 10).await.unwrap().tree else { panic!("expected a docker tree") };
 
-        let RepositoryPackageTree::Npm(entries) = tree else { panic!("expected an npm tree") };
-        assert_eq!(entries[0].vulnerability_summary, VulnerabilitySummary::default());
+        assert_eq!((&npm[0].scan, &docker[0].scan), (&None, &None));
     }
 
     #[tokio::test]
@@ -485,7 +351,7 @@ mod tests {
             packages.create_package(&package).await.unwrap();
             packages.insert_version(&sample_npm_version(package.id, "1.0.0")).await.unwrap();
         }
-        let use_case = build_use_case(packages, Arc::new(FakeDependencyAuditResults::new()), Arc::new(FakeDockerManifestRepository::new()), Arc::new(FakeDockerImageScanResults::new()));
+        let use_case = build_use_case(packages, Arc::new(FakeDockerManifestRepository::new()), Arc::new(FakeScanQueue::new()));
 
         let mut seen = Vec::new();
         let mut after: Option<String> = None;
@@ -512,7 +378,7 @@ mod tests {
         for i in 0..MAX_PACKAGES_PER_PAGE + 5 {
             packages.create_package(&sample_npm_package(repository_id, &format!("p{i:04}"))).await.unwrap();
         }
-        let use_case = build_use_case(packages, Arc::new(FakeDependencyAuditResults::new()), Arc::new(FakeDockerManifestRepository::new()), Arc::new(FakeDockerImageScanResults::new()));
+        let use_case = build_use_case(packages, Arc::new(FakeDockerManifestRepository::new()), Arc::new(FakeScanQueue::new()));
 
         let page = use_case.execute(repository_id, RepositoryFormat::Npm, None, usize::MAX).await.unwrap();
 
@@ -531,7 +397,7 @@ mod tests {
             manifests.insert_manifest(&manifest, &[]).await.unwrap();
             manifests.set_tag(repository_id, &name, &format!("{image}-tag"), manifest.id).await.unwrap();
         }
-        let use_case = build_use_case(Arc::new(FakePackages::new()), Arc::new(FakeDependencyAuditResults::new()), manifests, Arc::new(FakeDockerImageScanResults::new()));
+        let use_case = build_use_case(Arc::new(FakePackages::new()), manifests, Arc::new(FakeScanQueue::new()));
 
         let first = use_case.execute(repository_id, RepositoryFormat::Docker, None, 2).await.unwrap();
         let second = use_case.execute(repository_id, RepositoryFormat::Docker, first.next_after.as_deref(), 2).await.unwrap();
@@ -560,7 +426,7 @@ mod tests {
         for i in 0..150 {
             manifests.set_tag(repository_id, &image, &format!("t{i:03}"), manifest.id).await.unwrap();
         }
-        let use_case = build_use_case(packages.clone(), Arc::new(FakeDependencyAuditResults::new()), manifests.clone(), Arc::new(FakeDockerImageScanResults::new()));
+        let use_case = build_use_case(packages.clone(), manifests.clone(), Arc::new(FakeScanQueue::new()));
 
         let RepositoryPackageTree::Npm(npm) = use_case.execute(repository_id, RepositoryFormat::Npm, None, 10).await.unwrap().tree else { panic!("expected an npm tree") };
         let RepositoryPackageTree::Docker(docker) = use_case.execute(repository_id, RepositoryFormat::Docker, None, 10).await.unwrap().tree else { panic!("expected a docker tree") };
@@ -580,7 +446,7 @@ mod tests {
         let package = sample_npm_package(repository_id, "small");
         packages.create_package(&package).await.unwrap();
         packages.insert_version(&sample_npm_version(package.id, "1.0.0")).await.unwrap();
-        let use_case = build_use_case(packages, Arc::new(FakeDependencyAuditResults::new()), Arc::new(FakeDockerManifestRepository::new()), Arc::new(FakeDockerImageScanResults::new()));
+        let use_case = build_use_case(packages, Arc::new(FakeDockerManifestRepository::new()), Arc::new(FakeScanQueue::new()));
 
         let RepositoryPackageTree::Npm(entries) = use_case.execute(repository_id, RepositoryFormat::Npm, None, 10).await.unwrap().tree else { panic!("expected an npm tree") };
 

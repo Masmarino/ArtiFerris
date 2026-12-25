@@ -25,6 +25,8 @@ pub struct DockerAuthUser {
     pub granted_scope: Option<DockerGrantedScope>,
     /// What the API token behind the access token may do, for the routes `granted_scope` does not cover.
     pub grant: Arc<TokenGrant>,
+    /// The server's own image scanner, which is no user.
+    pub is_scanner: bool,
 }
 
 /// `None` for a route without `:repository`/`*rest` params (e.g. `/_catalog`): the unscoped challenge, like `GET /v2/`.
@@ -63,6 +65,19 @@ impl FromRequestParts<DockerState> for DockerAuthUser {
             parts.extract::<TypedHeader<Authorization<Bearer>>>().await.map_err(|_| unauthorized(state, &host, scope.as_deref()))?;
         let claims = state.token_issuer.verify(bearer.token()).map_err(|_| unauthorized(state, &host, scope.as_deref()))?;
 
+        // There is no user to look up: the token is minted for one scan and opens one repository, for reading.
+        if claims.is_scanner {
+            let repository_id = claims.granted_scope.as_ref().and_then(|scope| scope.granted_repository_id).ok_or_else(|| unauthorized(state, &host, scope.as_deref()))?;
+            return Ok(DockerAuthUser {
+                user_id: claims.user_id,
+                organization_id: claims.organization_id,
+                is_super_admin: false,
+                granted_scope: claims.granted_scope,
+                grant: Arc::new(TokenGrant::Scoped { scopes: vec![TokenScope::PACKAGES_READ], repositories: Some(vec![repository_id]) }),
+                is_scanner: true,
+            });
+        }
+
         // A valid signature and `exp` only prove the token was minted, not that the user is still active or kept their
         // tokens. Cached, so this costs a query at most once per user per cache TTL.
         let still_valid = state
@@ -96,6 +111,7 @@ impl FromRequestParts<DockerState> for DockerAuthUser {
             is_super_admin: claims.is_super_admin,
             granted_scope: claims.granted_scope,
             grant,
+            is_scanner: false,
         })
     }
 }
