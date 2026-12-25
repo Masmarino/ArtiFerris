@@ -63,9 +63,7 @@ pub enum ApplicationError {
     InvalidSystemSettings(String),
     #[error("this write would exceed the repository's storage quota")]
     StorageQuotaExceeded,
-    #[error("dependency scans are busy right now, try again in a moment")]
-    DependencyScanBusy,
-    #[error("a dependency scan was started for this repository a moment ago, wait before starting another")]
+    #[error("this artifact was scanned a moment ago, wait before scanning it again")]
     DependencyScanRateLimited,
     #[error("invalid SMTP settings: {0}")]
     InvalidSmtpSettings(String),
@@ -156,7 +154,6 @@ impl ApplicationError {
             Self::UpstreamIntegrityMismatch => "upstream_integrity_mismatch",
             Self::InvalidSystemSettings(..) => "invalid_system_settings",
             Self::StorageQuotaExceeded => "storage_quota_exceeded",
-            Self::DependencyScanBusy => "dependency_scan_busy",
             Self::DependencyScanRateLimited => "dependency_scan_rate_limited",
             Self::InvalidSmtpSettings(..) => "invalid_smtp_settings",
             Self::InvalidCatalogQuery(..) => "invalid_catalog_query",

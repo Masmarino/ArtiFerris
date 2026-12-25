@@ -42,62 +42,71 @@
           {{ 'package.versionsTruncated' | transloco: { count: 200 } }}
         </p>
       }
-      <table class="package-detail__table">
-        <thead>
-          <tr>
-            <th>{{ 'package.table.version' | transloco }}</th>
-            <th>{{ 'package.table.publishedAt' | transloco }}</th>
-            <th>{{ 'package.table.size' | transloco }}</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (version of pagedVersions(); track version.version) {
+      <div class="package-detail__table-scroll">
+        <table class="package-detail__table">
+          <thead>
             <tr>
-              <td>
-                <span class="package-detail__version">{{ version.version }}</span>
-                @if (version.deprecated) {
-                  <span
-                    class="package-detail__badge gbt-tooltip-trigger"
-                    tabindex="0"
-                    [attr.aria-label]="
-                      'package.deprecatedLabel'
-                        | transloco
-                          : {
-                              reason:
-                                version.deprecated_message || ('package.noReason' | transloco),
-                            }
-                    "
-                  >
-                    {{ 'package.deprecated' | transloco }}
-                    @if (version.deprecated_message) {
-                      <span class="gbt-tooltip" aria-hidden="true">{{
-                        version.deprecated_message
-                      }}</span>
-                    }
-                  </span>
-                }
-                @if (version.provenance) {
-                  <app-provenance-badge />
-                }
-              </td>
-              <td>{{ version.published_at | date: 'short' }}</td>
-              <td>{{ version.size_bytes | formatBytes }}</td>
-              <td class="package-detail__actions">
-                @if (canWrite()) {
-                  <gbt-button
-                    [text]="'common.delete' | transloco"
-                    variant="danger"
-                    size="small"
-                    [attr.data-testid]="'delete-version-' + version.version"
-                    (clicked)="deleteVersion(version.version)"
-                  />
-                }
-              </td>
+              <th>{{ 'package.table.version' | transloco }}</th>
+              <th>{{ 'package.table.publishedAt' | transloco }}</th>
+              <th>{{ 'package.table.size' | transloco }}</th>
+              <th>{{ 'package.security' | transloco }}</th>
+              <th></th>
             </tr>
-          }
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            @for (version of pagedVersions(); track version.version) {
+              <tr>
+                <td>
+                  <span class="package-detail__version">{{ version.version }}</span>
+                  @if (version.deprecated) {
+                    <span
+                      class="package-detail__badge gbt-tooltip-trigger"
+                      tabindex="0"
+                      [attr.aria-label]="
+                        'package.deprecatedLabel'
+                          | transloco
+                            : {
+                                reason:
+                                  version.deprecated_message || ('package.noReason' | transloco),
+                              }
+                      "
+                    >
+                      {{ 'package.deprecated' | transloco }}
+                      @if (version.deprecated_message) {
+                        <span class="gbt-tooltip" aria-hidden="true">{{
+                          version.deprecated_message
+                        }}</span>
+                      }
+                    </span>
+                  }
+                  @if (version.provenance) {
+                    <app-provenance-badge />
+                  }
+                </td>
+                <td>{{ version.published_at | date: 'short' }}</td>
+                <td>{{ version.size_bytes | formatBytes }}</td>
+                <td>
+                  <app-scan-status
+                    [scan]="version.scan"
+                    [summary]="version.vulnerability_summary"
+                  />
+                </td>
+                <td class="package-detail__actions">
+                  @if (canWrite()) {
+                    <gbt-button
+                      [text]="'common.delete' | transloco"
+                      variant="danger"
+                      size="small"
+                      [attr.data-testid]="'delete-version-' + version.version"
+                      (clicked)="deleteVersion(version.version)"
+                    />
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
       @if (versionsTotalPages() > 1) {
         <div class="package-detail__pagination">
           <gbt-button
@@ -200,111 +209,117 @@
           <p class="package-detail__audit-status">
             {{ depAuditNotice() ?? ('package.deps.unavailable' | transloco) }}
           </p>
-        } @else if (depAuditResult(); as result) {
-          <p class="package-detail__audit-meta">
-            {{
-              (result.packages_scanned !== 1
-                ? 'package.deps.lastScan_other'
-                : 'package.deps.lastScan_one'
-              )
-                | transloco
-                  : { date: result.scanned_at | date: 'short', count: result.packages_scanned }
-            }}
-            @if (result.truncated) {
-              {{ 'package.deps.partial' | transloco }}
-            }
-          </p>
-          @if (result.findings.length === 0) {
-            <p class="package-detail__audit-status package-detail__audit-status--clean">
-              {{ 'package.deps.clean' | transloco }}
+        } @else if (depAuditReport(); as report) {
+          <app-scan-notice [scan]="report" [hasResult]="depAuditResult() !== null" />
+          @if (depAuditResult(); as result) {
+            <p class="package-detail__audit-meta">
+              {{
+                (result.packages_scanned !== 1
+                  ? 'package.deps.lastScan_other'
+                  : 'package.deps.lastScan_one'
+                )
+                  | transloco
+                    : { date: result.scanned_at | date: 'short', count: result.packages_scanned }
+              }}
+              @if (result.truncated) {
+                {{ 'package.deps.partial' | transloco }}
+              }
             </p>
-          } @else {
-            <gbt-select
-              class="package-detail__severity-filter"
-              [placeholder]="'package.allSeverities' | transloco"
-              [options]="npmSeverityOptions"
-              [multiple]="true"
-              [selectedCountLabel]="selectedCountLabel"
-              [ngModel]="depAuditSeverityFilter()"
-              (ngModelChange)="onDepAuditSeverityFilterChange($event)"
-            />
-            @if (filteredFindings().length === 0) {
-              <p class="package-detail__audit-status">
-                {{ 'package.noMatchingSeverity' | transloco }}
+            @if (result.findings.length === 0) {
+              <p class="package-detail__audit-status package-detail__audit-status--clean">
+                {{ 'package.deps.clean' | transloco }}
               </p>
             } @else {
-              <ul class="package-detail__advisories">
-                @for (
-                  finding of pagedFindings();
-                  track finding.dependency_name + finding.advisory.id
-                ) {
-                  <li class="package-detail__advisory">
-                    <span
-                      class="package-detail__severity"
-                      [class]="finding.advisory.severity | severityClass"
-                    >
-                      {{ finding.advisory.severity }}
-                    </span>
-                    <div class="package-detail__advisory-body">
-                      <a [href]="finding.advisory.url" target="_blank" rel="noopener noreferrer"
-                        >{{ finding.advisory.title }}
-                        <span class="sr-only">{{ 'common.newWindow' | transloco }}</span></a
+              <gbt-select
+                class="package-detail__severity-filter"
+                [placeholder]="'package.allSeverities' | transloco"
+                [options]="npmSeverityOptions"
+                [multiple]="true"
+                [selectedCountLabel]="selectedCountLabel"
+                [ngModel]="depAuditSeverityFilter()"
+                (ngModelChange)="onDepAuditSeverityFilterChange($event)"
+              />
+              @if (filteredFindings().length === 0) {
+                <p class="package-detail__audit-status">
+                  {{ 'package.noMatchingSeverity' | transloco }}
+                </p>
+              } @else {
+                <ul class="package-detail__advisories">
+                  @for (
+                    finding of pagedFindings();
+                    track finding.dependency_name + finding.advisory.id
+                  ) {
+                    <li class="package-detail__advisory">
+                      <span
+                        class="package-detail__severity"
+                        [class]="finding.advisory.severity | severityClass"
                       >
-                      <p class="package-detail__advisory-meta">
-                        <code
-                          >{{ finding.dependency_name }}&#64;{{ finding.dependency_version }}</code
+                        {{ finding.advisory.severity }}
+                      </span>
+                      <div class="package-detail__advisory-body">
+                        <a [href]="finding.advisory.url" target="_blank" rel="noopener noreferrer"
+                          >{{ finding.advisory.title }}
+                          <span class="sr-only">{{ 'common.newWindow' | transloco }}</span></a
                         >
-                        @if (finding.advisory.cvss_score !== null) {
-                          · CVSS {{ finding.advisory.cvss_score }}
-                        }
-                      </p>
-                    </div>
-                  </li>
+                        <app-new-finding-badge [discoveredAt]="finding.discovered_at" />
+                        <p class="package-detail__advisory-meta">
+                          <code
+                            >{{ finding.dependency_name }}&#64;{{
+                              finding.dependency_version
+                            }}</code
+                          >
+                          @if (finding.advisory.cvss_score !== null) {
+                            · CVSS {{ finding.advisory.cvss_score }}
+                          }
+                        </p>
+                      </div>
+                    </li>
+                  }
+                </ul>
+                @if (depAuditTotalPages() > 1) {
+                  <div class="package-detail__pagination">
+                    <gbt-button
+                      [text]="'common.previous' | transloco"
+                      variant="secondary"
+                      size="small"
+                      [disabled]="depAuditPage() <= 1"
+                      (clicked)="goToDepAuditPage(depAuditPage() - 1)"
+                    />
+                    <span class="package-detail__pagination-status">
+                      {{
+                        'package.pageOf'
+                          | transloco: { page: depAuditPage(), total: depAuditTotalPages() }
+                      }}
+                    </span>
+                    <gbt-button
+                      [text]="'common.next' | transloco"
+                      variant="secondary"
+                      size="small"
+                      [disabled]="depAuditPage() >= depAuditTotalPages()"
+                      (clicked)="goToDepAuditPage(depAuditPage() + 1)"
+                    />
+                  </div>
                 }
-              </ul>
-              @if (depAuditTotalPages() > 1) {
-                <div class="package-detail__pagination">
-                  <gbt-button
-                    [text]="'common.previous' | transloco"
-                    variant="secondary"
-                    size="small"
-                    [disabled]="depAuditPage() <= 1"
-                    (clicked)="goToDepAuditPage(depAuditPage() - 1)"
-                  />
-                  <span class="package-detail__pagination-status">
-                    {{
-                      'package.pageOf'
-                        | transloco: { page: depAuditPage(), total: depAuditTotalPages() }
-                    }}
-                  </span>
-                  <gbt-button
-                    [text]="'common.next' | transloco"
-                    variant="secondary"
-                    size="small"
-                    [disabled]="depAuditPage() >= depAuditTotalPages()"
-                    (clicked)="goToDepAuditPage(depAuditPage() + 1)"
-                  />
-                </div>
               }
             }
+          } @else if (report.status === 'not_scanned') {
+            <gbt-empty-state
+              illustration="pipeline"
+              [heading]="'package.deps.noneHeading' | transloco"
+              [message]="'package.deps.noneMessage' | transloco"
+            >
+              @if (canWrite()) {
+                <gbt-button
+                  [text]="'package.deps.deepScan' | transloco"
+                  variant="secondary"
+                  size="small"
+                  [loading]="depAuditScanning()"
+                  [loadingLabel]="'common.loadingLabel' | transloco"
+                  (clicked)="runDependencyScan()"
+                />
+              }
+            </gbt-empty-state>
           }
-        } @else {
-          <gbt-empty-state
-            illustration="pipeline"
-            [heading]="'package.deps.noneHeading' | transloco"
-            [message]="'package.deps.noneMessage' | transloco"
-          >
-            @if (canWrite()) {
-              <gbt-button
-                [text]="'package.deps.deepScan' | transloco"
-                variant="secondary"
-                size="small"
-                [loading]="depAuditScanning()"
-                [loadingLabel]="'common.loadingLabel' | transloco"
-                (clicked)="runDependencyScan()"
-              />
-            }
-          </gbt-empty-state>
         }
       </gbt-card>
     }
@@ -345,46 +360,50 @@
           {{ 'package.tagsTruncated' | transloco: { count: 100 } }}
         </p>
       }
-      <table class="package-detail__table">
-        <thead>
-          <tr>
-            <th>{{ 'package.table.tag' | transloco }}</th>
-            <th>{{ 'package.table.digest' | transloco }}</th>
-            <th>{{ 'common.type' | transloco }}</th>
-            <th>{{ 'package.table.updated' | transloco }}</th>
-            <th>{{ 'package.table.size' | transloco }}</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (tag of pagedTags(); track tag.tag) {
+      <div class="package-detail__table-scroll">
+        <table class="package-detail__table">
+          <thead>
             <tr>
-              <td class="package-detail__version">{{ tag.tag }}</td>
-              <td
-                class="package-detail__digest"
-                [title]="tag.digest"
-                [attr.aria-label]="tag.digest"
-              >
-                {{ tag.digest | shortDigest }}
-              </td>
-              <td>{{ tag.media_type }}</td>
-              <td>{{ tag.created_at | date: 'short' }}</td>
-              <td>{{ tag.size_bytes | formatBytes }}</td>
-              <td class="package-detail__actions">
-                @if (canWrite()) {
-                  <gbt-button
-                    [text]="'common.delete' | transloco"
-                    variant="danger"
-                    size="small"
-                    [attr.data-testid]="'delete-tag-' + tag.tag"
-                    (clicked)="deleteTag(tag.tag)"
-                  />
-                }
-              </td>
+              <th>{{ 'package.table.tag' | transloco }}</th>
+              <th>{{ 'package.security' | transloco }}</th>
+              <th>{{ 'package.table.digest' | transloco }}</th>
+              <th>{{ 'common.type' | transloco }}</th>
+              <th>{{ 'package.table.updated' | transloco }}</th>
+              <th>{{ 'package.table.size' | transloco }}</th>
+              <th></th>
             </tr>
-          }
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            @for (tag of pagedTags(); track tag.tag) {
+              <tr>
+                <td class="package-detail__version">{{ tag.tag }}</td>
+                <td><app-scan-status [scan]="tag.scan" [summary]="tag.vulnerability_summary" /></td>
+                <td
+                  class="package-detail__digest"
+                  [title]="tag.digest"
+                  [attr.aria-label]="tag.digest"
+                >
+                  {{ tag.digest | shortDigest }}
+                </td>
+                <td>{{ tag.media_type }}</td>
+                <td>{{ tag.created_at | date: 'short' }}</td>
+                <td>{{ tag.size_bytes | formatBytes }}</td>
+                <td class="package-detail__actions">
+                  @if (canWrite()) {
+                    <gbt-button
+                      [text]="'common.delete' | transloco"
+                      variant="danger"
+                      size="small"
+                      [attr.data-testid]="'delete-tag-' + tag.tag"
+                      (clicked)="deleteTag(tag.tag)"
+                    />
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
       @if (tagsTotalPages() > 1) {
         <div class="package-detail__pagination">
           <gbt-button
@@ -429,110 +448,123 @@
           <gbt-spinner size="sm" [label]="'package.loadingLastResult' | transloco" />
         } @else if (imageScanFailed()) {
           <p class="package-detail__audit-status">
-            {{ 'package.scan.unavailable' | transloco }}
+            {{ imageScanNotice() ?? ('package.scan.unavailable' | transloco) }}
           </p>
-        } @else if (imageScanResult(); as result) {
-          <p class="package-detail__audit-meta">
-            {{
-              (result.vulnerabilities.length !== 1
-                ? 'package.scan.last_other'
-                : 'package.scan.last_one'
-              )
-                | transloco
-                  : {
-                      date: result.scanned_at | date: 'short',
-                      count: result.vulnerabilities.length,
-                    }
-            }}
-          </p>
-          @if (result.vulnerabilities.length === 0) {
-            <p class="package-detail__audit-status package-detail__audit-status--clean">
-              {{ 'package.scan.clean' | transloco }}
+        } @else if (imageScanReport(); as report) {
+          <app-scan-notice [scan]="report" [hasResult]="imageScanResult() !== null" />
+          @if (imageScanResult(); as result) {
+            <p class="package-detail__audit-meta">
+              {{
+                (result.vulnerabilities.length !== 1
+                  ? 'package.scan.last_other'
+                  : 'package.scan.last_one'
+                )
+                  | transloco
+                    : {
+                        date: result.scanned_at | date: 'short',
+                        count: result.vulnerabilities.length,
+                      }
+              }}
+              @if (result.database_updated_at) {
+                {{
+                  'package.scan.database'
+                    | transloco: { date: result.database_updated_at | date: 'short' }
+                }}
+              }
             </p>
-          } @else {
-            <gbt-select
-              class="package-detail__severity-filter"
-              [placeholder]="'package.allSeverities' | transloco"
-              [options]="dockerSeverityOptions"
-              [multiple]="true"
-              [selectedCountLabel]="selectedCountLabel"
-              [ngModel]="imageScanSeverityFilter()"
-              (ngModelChange)="onImageScanSeverityFilterChange($event)"
-            />
-            @if (filteredVulnerabilities().length === 0) {
-              <p class="package-detail__audit-status">
-                {{ 'package.noMatchingSeverity' | transloco }}
+            @if (result.vulnerabilities.length === 0) {
+              <p class="package-detail__audit-status package-detail__audit-status--clean">
+                {{ 'package.scan.clean' | transloco }}
               </p>
             } @else {
-              <ul class="package-detail__advisories">
-                @for (vuln of pagedVulnerabilities(); track vuln.id + vuln.package_name) {
-                  <li class="package-detail__advisory">
-                    <span class="package-detail__severity" [class]="vuln.severity | severityClass">
-                      {{ vuln.severity }}
-                    </span>
-                    <div class="package-detail__advisory-body">
-                      @if (vuln.primary_url) {
-                        <a [href]="vuln.primary_url" target="_blank" rel="noopener noreferrer"
-                          >{{ vuln.title ?? vuln.id }}
-                          <span class="sr-only">{{ 'common.newWindow' | transloco }}</span></a
-                        >
-                      } @else {
-                        <span>{{ vuln.title ?? vuln.id }}</span>
-                      }
-                      <p class="package-detail__advisory-meta">
-                        <code>{{ vuln.package_name }}&#64;{{ vuln.installed_version }}</code>
-                        @if (vuln.fixed_version) {
-                          {{ 'package.scan.fixedIn' | transloco }}
-                          <code>{{ vuln.fixed_version }}</code>
+              <gbt-select
+                class="package-detail__severity-filter"
+                [placeholder]="'package.allSeverities' | transloco"
+                [options]="dockerSeverityOptions"
+                [multiple]="true"
+                [selectedCountLabel]="selectedCountLabel"
+                [ngModel]="imageScanSeverityFilter()"
+                (ngModelChange)="onImageScanSeverityFilterChange($event)"
+              />
+              @if (filteredVulnerabilities().length === 0) {
+                <p class="package-detail__audit-status">
+                  {{ 'package.noMatchingSeverity' | transloco }}
+                </p>
+              } @else {
+                <ul class="package-detail__advisories">
+                  @for (vuln of pagedVulnerabilities(); track vuln.id + vuln.package_name) {
+                    <li class="package-detail__advisory">
+                      <span
+                        class="package-detail__severity"
+                        [class]="vuln.severity | severityClass"
+                      >
+                        {{ vuln.severity }}
+                      </span>
+                      <div class="package-detail__advisory-body">
+                        @if (vuln.primary_url) {
+                          <a [href]="vuln.primary_url" target="_blank" rel="noopener noreferrer"
+                            >{{ vuln.title ?? vuln.id }}
+                            <span class="sr-only">{{ 'common.newWindow' | transloco }}</span></a
+                          >
+                        } @else {
+                          <span>{{ vuln.title ?? vuln.id }}</span>
                         }
-                      </p>
-                    </div>
-                  </li>
+                        <app-new-finding-badge [discoveredAt]="vuln.discovered_at" />
+                        <p class="package-detail__advisory-meta">
+                          <code>{{ vuln.package_name }}&#64;{{ vuln.installed_version }}</code>
+                          @if (vuln.fixed_version) {
+                            {{ 'package.scan.fixedIn' | transloco }}
+                            <code>{{ vuln.fixed_version }}</code>
+                          }
+                        </p>
+                      </div>
+                    </li>
+                  }
+                </ul>
+                @if (imageScanTotalPages() > 1) {
+                  <div class="package-detail__pagination">
+                    <gbt-button
+                      [text]="'common.previous' | transloco"
+                      variant="secondary"
+                      size="small"
+                      [disabled]="imageScanPage() <= 1"
+                      (clicked)="goToImageScanPage(imageScanPage() - 1)"
+                    />
+                    <span class="package-detail__pagination-status">
+                      {{
+                        'package.pageOf'
+                          | transloco: { page: imageScanPage(), total: imageScanTotalPages() }
+                      }}
+                    </span>
+                    <gbt-button
+                      [text]="'common.next' | transloco"
+                      variant="secondary"
+                      size="small"
+                      [disabled]="imageScanPage() >= imageScanTotalPages()"
+                      (clicked)="goToImageScanPage(imageScanPage() + 1)"
+                    />
+                  </div>
                 }
-              </ul>
-              @if (imageScanTotalPages() > 1) {
-                <div class="package-detail__pagination">
-                  <gbt-button
-                    [text]="'common.previous' | transloco"
-                    variant="secondary"
-                    size="small"
-                    [disabled]="imageScanPage() <= 1"
-                    (clicked)="goToImageScanPage(imageScanPage() - 1)"
-                  />
-                  <span class="package-detail__pagination-status">
-                    {{
-                      'package.pageOf'
-                        | transloco: { page: imageScanPage(), total: imageScanTotalPages() }
-                    }}
-                  </span>
-                  <gbt-button
-                    [text]="'common.next' | transloco"
-                    variant="secondary"
-                    size="small"
-                    [disabled]="imageScanPage() >= imageScanTotalPages()"
-                    (clicked)="goToImageScanPage(imageScanPage() + 1)"
-                  />
-                </div>
               }
             }
+          } @else if (report.status === 'not_scanned') {
+            <gbt-empty-state
+              illustration="pipeline"
+              [heading]="'package.scan.noneHeading' | transloco"
+              [message]="'package.scan.noneMessage' | transloco"
+            >
+              @if (canWrite()) {
+                <gbt-button
+                  [text]="'package.scan.run' | transloco"
+                  variant="secondary"
+                  size="small"
+                  [loading]="imageScanScanning()"
+                  [loadingLabel]="'common.loadingLabel' | transloco"
+                  (clicked)="runImageScan()"
+                />
+              }
+            </gbt-empty-state>
           }
-        } @else {
-          <gbt-empty-state
-            illustration="pipeline"
-            [heading]="'package.scan.noneHeading' | transloco"
-            [message]="'package.scan.noneMessage' | transloco"
-          >
-            @if (canWrite()) {
-              <gbt-button
-                [text]="'package.scan.run' | transloco"
-                variant="secondary"
-                size="small"
-                [loading]="imageScanScanning()"
-                [loadingLabel]="'common.loadingLabel' | transloco"
-                (clicked)="runImageScan()"
-              />
-            }
-          </gbt-empty-state>
         }
       </gbt-card>
     }

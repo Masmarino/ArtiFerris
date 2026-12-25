@@ -7,7 +7,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use time::OffsetDateTime;
 use artiferris_application::use_cases::list_readable_repositories::ReadableRepositoriesCaller;
-use artiferris_application::use_cases::list_repository_packages::{RepositoryPackageTree, RepositoryPackagesPage, VulnerabilitySummary, MAX_PACKAGES_PER_PAGE};
+use artiferris_application::use_cases::list_repository_packages::{RepositoryPackageTree, RepositoryPackagesPage, MAX_PACKAGES_PER_PAGE};
 use artiferris_application::use_cases::seo::repository_path;
 use artiferris_domain::organization::Organization;
 use artiferris_domain::package_repository::{PackageRepositorySummary, RepositoryFormat, RepositoryType};
@@ -24,6 +24,7 @@ use crate::state::AppState;
 
 mod docker;
 mod npm;
+mod scan;
 mod permissions;
 
 /// The shared gate of every `/api/repositories/{id}/...` handler: same organization as the caller, unless (a) the
@@ -753,7 +754,9 @@ struct NpmPackageTreeResponse {
     versions: Vec<NpmPackageVersionResponse>,
     /// The package has more versions than are listed.
     truncated: bool,
-    vulnerability_summary: VulnerabilitySummaryResponse,
+    /// Of the most recent one.
+    #[serde(flatten)]
+    scan: scan::ScanSummaryResponse,
 }
 
 #[derive(Serialize)]
@@ -771,21 +774,9 @@ struct DockerImageTreeResponse {
     tags: Vec<String>,
     /// The image has more tags than are listed.
     truncated: bool,
-    vulnerability_summary: VulnerabilitySummaryResponse,
-}
-
-#[derive(Serialize)]
-struct VulnerabilitySummaryResponse {
-    critical: i64,
-    high: i64,
-    medium: i64,
-    low: i64,
-}
-
-impl From<VulnerabilitySummary> for VulnerabilitySummaryResponse {
-    fn from(s: VulnerabilitySummary) -> Self {
-        Self { critical: s.critical, high: s.high, medium: s.medium, low: s.low }
-    }
+    /// Of the most recent one.
+    #[serde(flatten)]
+    scan: scan::ScanSummaryResponse,
 }
 
 async fn list_repository_packages(
@@ -822,7 +813,7 @@ async fn list_repository_packages(
                         })
                         .collect(),
                     truncated: p.truncated,
-                    vulnerability_summary: p.vulnerability_summary.into(),
+                    scan: p.scan.into(),
                 })
                 .collect(),
         },
@@ -830,7 +821,7 @@ async fn list_repository_packages(
             next_after,
             images: images
                 .into_iter()
-                .map(|i| DockerImageTreeResponse { image_name: i.image_name, tags: i.tags, truncated: i.truncated, vulnerability_summary: i.vulnerability_summary.into() })
+                .map(|i| DockerImageTreeResponse { image_name: i.image_name, tags: i.tags, truncated: i.truncated, scan: i.scan.into() })
                 .collect(),
         },
     }))

@@ -21,7 +21,7 @@ import { MeService } from '../../shell/application/me.service'
 import { PUBLIC_ORGANIZATION_ID } from '../domain/organization.entity'
 
 interface FieldSpec {
-  key: 'maxLoginAttempts' | 'loginAttemptWindowSeconds' | 'sessionTtlHours'
+  key: 'maxLoginAttempts' | 'loginAttemptWindowSeconds' | 'sessionTtlHours' | 'rescanIntervalHours'
   min: number
   max: number
   labelKey: string
@@ -39,6 +39,14 @@ const FIELDS: FieldSpec[] = [
   { key: 'sessionTtlHours', min: 1, max: 720, labelKey: 'admin.system.sessionTtl' },
 ]
 
+/** 0 turns the periodic scan off. */
+const RESCAN_FIELD: FieldSpec = {
+  key: 'rescanIntervalHours',
+  min: 0,
+  max: 720,
+  labelKey: 'admin.system.rescanInterval',
+}
+
 @Component({
   selector: 'app-system-settings',
   standalone: true,
@@ -55,9 +63,11 @@ export class SystemSettingsAdmin {
   readonly organizationId = input<string | undefined>(undefined)
 
   readonly fields = FIELDS
+  readonly rescanField = RESCAN_FIELD
   readonly maxLoginAttempts = signal('')
   readonly loginAttemptWindowSeconds = signal('')
   readonly sessionTtlHours = signal('')
+  readonly rescanIntervalHours = signal('')
   readonly registrationEnabled = signal(true)
   readonly seoIndexingEnabled = signal(false)
   readonly seoIndexingBlocked = signal(false)
@@ -81,6 +91,7 @@ export class SystemSettingsAdmin {
           this.maxLoginAttempts.set(String(settings.max_login_attempts))
           this.loginAttemptWindowSeconds.set(String(settings.login_attempt_window_seconds))
           this.sessionTtlHours.set(String(settings.session_ttl_hours))
+          this.rescanIntervalHours.set(String(settings.rescan_interval_hours))
           this.registrationEnabled.set(settings.registration_enabled)
           this.seoIndexingEnabled.set(settings.seo_indexing_enabled)
           this.seoIndexingBlocked.set(settings.seo_indexing_blocked)
@@ -104,6 +115,8 @@ export class SystemSettingsAdmin {
   )
 
   readonly showSeoIndexing = computed(() => this.me.isSuperAdmin() && this.isInstanceScope())
+
+  readonly showRescan = this.showSeoIndexing
 
   readonly showPublicPage = computed(() => !this.isInstanceScope() || this.me.isSuperAdmin())
 
@@ -137,7 +150,11 @@ export class SystemSettingsAdmin {
   }
 
   readonly hasErrors = computed(
-    () => this.attemptedSave() && this.fields.some((f) => this.rawFieldError(f) !== null),
+    () =>
+      this.attemptedSave() &&
+      [...this.fields, ...(this.showRescan() ? [this.rescanField] : [])].some(
+        (f) => this.rawFieldError(f) !== null,
+      ),
   )
 
   save(): void {
@@ -152,6 +169,7 @@ export class SystemSettingsAdmin {
           max_login_attempts: Number(this.maxLoginAttempts()),
           login_attempt_window_seconds: Number(this.loginAttemptWindowSeconds()),
           session_ttl_hours: Number(this.sessionTtlHours()),
+          rescan_interval_hours: Number(this.rescanIntervalHours()),
           registration_enabled: this.registrationEnabled(),
           seo_indexing_enabled: this.seoIndexingEnabled(),
           seo_indexing_blocked: this.seoIndexingBlocked(),

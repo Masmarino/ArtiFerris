@@ -204,7 +204,6 @@ pub fn application_error_response(context: &str, error: ApplicationError) -> (St
         }
         ApplicationError::LastSuperAdmin => (StatusCode::CONFLICT, Json(ErrorResponse::coded(code, error.to_string()))),
         ApplicationError::PersonalOrganizationAlreadyExists => (StatusCode::CONFLICT, Json(ErrorResponse::coded(code, error.to_string()))),
-        ApplicationError::DependencyScanBusy => (StatusCode::SERVICE_UNAVAILABLE, Json(ErrorResponse::coded(code, error.to_string()))),
         ApplicationError::DependencyScanRateLimited => (StatusCode::TOO_MANY_REQUESTS, Json(ErrorResponse::coded(code, error.to_string()))),
         // A server misconfiguration, not the caller's fault.
         ApplicationError::PasskeysUnavailable => (StatusCode::SERVICE_UNAVAILABLE, Json(ErrorResponse::coded(code, error.to_string()))),

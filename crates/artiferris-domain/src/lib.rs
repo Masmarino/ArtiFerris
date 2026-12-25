@@ -1,3 +1,4 @@
+pub mod artifact_scan;
 pub mod audit;
 pub mod branding;
 pub mod configuration_import;

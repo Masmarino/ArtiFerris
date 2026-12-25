@@ -3,6 +3,7 @@ import { TranslocoPipe } from '@jsverse/transloco'
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   Pipe,
   PipeTransform,
   computed,
@@ -10,11 +11,11 @@ import {
   inject,
   signal,
 } from '@angular/core'
-import { toSignal } from '@angular/core/rxjs-interop'
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop'
 import { ActivatedRoute, Router, RouterLink } from '@angular/router'
 import { LocalizedDatePipe } from '../../shared/i18n/localized-date'
 import { FormsModule } from '@angular/forms'
-import { map } from 'rxjs'
+import { Observable, Subscription, map, takeWhile } from 'rxjs'
 import { Button } from '@masmarino/gabarit/button'
 import { Card } from '@masmarino/gabarit/card'
 import { EmptyState } from '@masmarino/gabarit/empty-state'
@@ -29,7 +30,13 @@ import {
   NpmPackageDetails,
   NpmVersionDetail,
   RepositoryFormat,
+  ScanReport,
+  ScanState,
 } from '../domain/repository.entity'
+import { followScan, isScanRunning, scanResult } from '../domain/scan'
+import { NewFindingBadge } from '../scan-status/new-finding-badge'
+import { ScanNotice } from '../scan-status/scan-notice'
+import { ScanStatusBadge } from '../scan-status/scan-status'
 import { PageTitleService } from '../../shell/page-title.service'
 import { FormatBytesPipe } from '../../shared/format-bytes.pipe'
 import {
@@ -70,8 +77,11 @@ class ShortDigestPipe implements PipeTransform {
     Card,
     CopyableCommand,
     EmptyState,
+    NewFindingBadge,
     ProvenanceBadge,
     ReadmeView,
+    ScanNotice,
+    ScanStatusBadge,
     Select,
     Spinner,
     FormsModule,
@@ -90,6 +100,7 @@ export class PackageDetailPage {
   private readonly pageTitle = inject(PageTitleService)
   private readonly toastService = inject(ToastService)
   private readonly confirmService = inject(ConfirmService)
+  private readonly destroyRef = inject(DestroyRef)
 
   // Reactive, not route.snapshot: Angular reuses this component across navigations.
   private readonly routeParams = toSignal(
@@ -150,12 +161,19 @@ export class PackageDetailPage {
   readonly auditFailed = signal(false)
   readonly auditNotice = signal<string | null>(null)
 
-  // Reads the last saved result for `latest`; a fresh scan needs a click.
+  // The scan being followed, of the displayed version or tag.
+  private scanFollowed: Subscription | null = null
+
+  // The scan of `latest` and its last saved result.
   readonly depAuditLoading = signal(true)
-  readonly depAuditResult = signal<NpmDependencyAuditResult | null>(null)
+  readonly depAuditReport = signal<ScanReport<NpmDependencyAuditResult> | null>(null)
+  readonly depAuditResult = computed(() => scanResult(this.depAuditReport()))
   readonly depAuditFailed = signal(false)
   readonly depAuditNotice = signal<string | null>(null)
-  readonly depAuditScanning = signal(false)
+  private readonly depAuditRequested = signal(false)
+  readonly depAuditScanning = computed(
+    () => this.depAuditRequested() || isScanRunning(this.depAuditReport()),
+  )
   readonly depAuditSeverityFilter = signal<string[]>([])
   readonly depAuditPage = signal(1)
   readonly npmSeverityOptions = buildNpmSeverityOptions()
@@ -181,11 +199,15 @@ export class PackageDetailPage {
     return this.filteredFindings().slice(start, start + PAGE_SIZE)
   })
 
-  // Reads the last completed Trivy scan, not a live one.
   readonly imageScanLoading = signal(true)
-  readonly imageScanResult = signal<DockerImageScanResult | null>(null)
+  readonly imageScanReport = signal<ScanReport<DockerImageScanResult> | null>(null)
+  readonly imageScanResult = computed(() => scanResult(this.imageScanReport()))
   readonly imageScanFailed = signal(false)
-  readonly imageScanScanning = signal(false)
+  readonly imageScanNotice = signal<string | null>(null)
+  private readonly imageScanRequested = signal(false)
+  readonly imageScanScanning = computed(
+    () => this.imageScanRequested() || isScanRunning(this.imageScanReport()),
+  )
   readonly imageScanSeverityFilter = signal<string[]>([])
   readonly imageScanPage = signal(1)
   readonly dockerSeverityOptions = buildDockerSeverityOptions()
@@ -237,6 +259,7 @@ export class PackageDetailPage {
 
   // Reused across navigations: drop the previous data.
   private resetPackageState(): void {
+    this.scanFollowed?.unsubscribe()
     this.npmDetails.set(null)
     this.dockerDetails.set(null)
     this.canWrite.set(false)
@@ -247,16 +270,17 @@ export class PackageDetailPage {
     this.auditFailed.set(false)
     this.auditNotice.set(null)
     this.depAuditLoading.set(true)
-    this.depAuditResult.set(null)
+    this.depAuditReport.set(null)
     this.depAuditFailed.set(false)
     this.depAuditNotice.set(null)
-    this.depAuditScanning.set(false)
+    this.depAuditRequested.set(false)
     this.depAuditSeverityFilter.set([])
     this.depAuditPage.set(1)
     this.imageScanLoading.set(true)
-    this.imageScanResult.set(null)
+    this.imageScanReport.set(null)
     this.imageScanFailed.set(false)
-    this.imageScanScanning.set(false)
+    this.imageScanNotice.set(null)
+    this.imageScanRequested.set(false)
     this.imageScanSeverityFilter.set([])
     this.imageScanPage.set(1)
   }
@@ -374,27 +398,7 @@ export class PackageDetailPage {
       return
     }
     this.depAuditLoading.set(true)
-    this.depAuditFailed.set(false)
-    this.depAuditNotice.set(null)
-    const stillCurrent = this.stillCurrentGuard()
-    this.repositoriesService.getDependencyAudit(this.repositoryId, this.name, version).subscribe({
-      next: (result) => {
-        if (!stillCurrent()) {
-          return
-        }
-        this.depAuditResult.set(result)
-        this.depAuditPage.set(1)
-        this.depAuditLoading.set(false)
-      },
-      error: (error: unknown) => {
-        if (!stillCurrent()) {
-          return
-        }
-        this.depAuditNotice.set(overloadMessage(error))
-        this.depAuditFailed.set(true)
-        this.depAuditLoading.set(false)
-      },
-    })
+    this.followDependencyScan(version, this.readDependencyAudit(version))
   }
 
   runDependencyScan(): void {
@@ -402,28 +406,82 @@ export class PackageDetailPage {
     if (!version) {
       return
     }
-    this.depAuditScanning.set(true)
+    this.depAuditRequested.set(true)
+    this.followDependencyScan(
+      version,
+      this.repositoriesService.scanDependencyTree(this.repositoryId, this.name, version),
+    )
+  }
+
+  private readDependencyAudit(version: string): Observable<ScanReport<NpmDependencyAuditResult>> {
+    return this.repositoriesService.getDependencyAudit(this.repositoryId, this.name, version)
+  }
+
+  private followDependencyScan(
+    version: string,
+    first: Observable<ScanReport<NpmDependencyAuditResult>>,
+  ): void {
     this.depAuditFailed.set(false)
     this.depAuditNotice.set(null)
-    const stillCurrent = this.stillCurrentGuard()
-    this.repositoriesService.scanDependencyTree(this.repositoryId, this.name, version).subscribe({
-      next: (result) => {
-        if (!stillCurrent()) {
-          return
-        }
-        this.depAuditResult.set(result)
-        this.depAuditPage.set(1)
-        this.depAuditScanning.set(false)
+    this.follow(first, () => this.readDependencyAudit(version), {
+      next: (report) => {
+        this.depAuditLoading.set(false)
+        this.depAuditRequested.set(false)
+        this.depAuditReport.set(report)
+        this.npmDetails.update(
+          (details) =>
+            details && {
+              ...details,
+              versions: details.versions.map((entry) =>
+                entry.version === version ? { ...entry, scan: report } : entry,
+              ),
+            },
+        )
       },
-      error: (error: unknown) => {
-        if (!stillCurrent()) {
-          return
-        }
+      done: () => {
+        this.depAuditPage.set(1)
+        this.repositoriesService
+          .npmPackageDetails(this.repositoryId, this.name)
+          .pipe(takeWhile(this.stillCurrentGuard()), takeUntilDestroyed(this.destroyRef))
+          .subscribe({ next: (details) => this.npmDetails.set(details), error: () => undefined })
+      },
+      error: (error) => {
+        this.depAuditLoading.set(false)
+        this.depAuditRequested.set(false)
         this.depAuditNotice.set(overloadMessage(error))
         this.depAuditFailed.set(true)
-        this.depAuditScanning.set(false)
       },
     })
+  }
+
+  /**
+   * Reports each state of a scan until it is over; `done` only runs if it was seen running, as the
+   * counts of the page then need a refresh.
+   */
+  private follow<R>(
+    first: Observable<ScanReport<R>>,
+    read: () => Observable<ScanReport<R>>,
+    on: {
+      next: (report: ScanReport<R>) => void
+      done: () => void
+      error: (error: unknown) => void
+    },
+  ): void {
+    this.scanFollowed?.unsubscribe()
+    let wasRunning = false
+    this.scanFollowed = followScan(first, read)
+      .pipe(takeWhile(this.stillCurrentGuard()), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (report) => {
+          on.next(report)
+          const running = isScanRunning(report as ScanState)
+          if (wasRunning && !running) {
+            on.done()
+          }
+          wasRunning = running
+        },
+        error: on.error,
+      })
   }
 
   onDepAuditSeverityFilterChange(value: string[]): void {
@@ -462,25 +520,7 @@ export class PackageDetailPage {
       return
     }
     this.imageScanLoading.set(true)
-    this.imageScanFailed.set(false)
-    const stillCurrent = this.stillCurrentGuard()
-    this.repositoriesService.getDockerImageScan(this.repositoryId, this.name, tag).subscribe({
-      next: (result) => {
-        if (!stillCurrent()) {
-          return
-        }
-        this.imageScanResult.set(result)
-        this.imageScanPage.set(1)
-        this.imageScanLoading.set(false)
-      },
-      error: () => {
-        if (!stillCurrent()) {
-          return
-        }
-        this.imageScanFailed.set(true)
-        this.imageScanLoading.set(false)
-      },
-    })
+    this.followImageScan(tag, this.readImageScan(tag))
   }
 
   runImageScan(): void {
@@ -488,24 +528,49 @@ export class PackageDetailPage {
     if (!tag) {
       return
     }
-    this.imageScanScanning.set(true)
+    this.imageScanRequested.set(true)
+    this.followImageScan(
+      tag,
+      this.repositoriesService.scanDockerImage(this.repositoryId, this.name, tag),
+    )
+  }
+
+  private readImageScan(tag: string): Observable<ScanReport<DockerImageScanResult>> {
+    return this.repositoriesService.getDockerImageScan(this.repositoryId, this.name, tag)
+  }
+
+  private followImageScan(tag: string, first: Observable<ScanReport<DockerImageScanResult>>): void {
     this.imageScanFailed.set(false)
-    const stillCurrent = this.stillCurrentGuard()
-    this.repositoriesService.scanDockerImage(this.repositoryId, this.name, tag).subscribe({
-      next: (result) => {
-        if (!stillCurrent()) {
-          return
-        }
-        this.imageScanResult.set(result)
-        this.imageScanPage.set(1)
-        this.imageScanScanning.set(false)
+    this.imageScanNotice.set(null)
+    // Tags of the same image share its scan.
+    const digest = this.dockerDetails()?.tags.find((entry) => entry.tag === tag)?.digest
+    this.follow(first, () => this.readImageScan(tag), {
+      next: (report) => {
+        this.imageScanLoading.set(false)
+        this.imageScanRequested.set(false)
+        this.imageScanReport.set(report)
+        this.dockerDetails.update(
+          (details) =>
+            details && {
+              ...details,
+              tags: details.tags.map((entry) =>
+                entry.digest === digest ? { ...entry, scan: report } : entry,
+              ),
+            },
+        )
       },
-      error: () => {
-        if (!stillCurrent()) {
-          return
-        }
+      done: () => {
+        this.imageScanPage.set(1)
+        this.repositoriesService
+          .dockerImageDetails(this.repositoryId, this.name)
+          .pipe(takeWhile(this.stillCurrentGuard()), takeUntilDestroyed(this.destroyRef))
+          .subscribe({ next: (details) => this.dockerDetails.set(details), error: () => undefined })
+      },
+      error: (error) => {
+        this.imageScanLoading.set(false)
+        this.imageScanRequested.set(false)
+        this.imageScanNotice.set(overloadMessage(error))
         this.imageScanFailed.set(true)
-        this.imageScanScanning.set(false)
       },
     })
   }

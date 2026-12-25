@@ -48,27 +48,48 @@ export interface VulnerabilitySummary {
   low: number
 }
 
-export interface NpmPackageTreeEntry {
+/** `not_scanned`: no scan was ever asked for. */
+export type ScanStatus = 'not_scanned' | 'pending' | 'scanning' | 'scanned' | 'failed'
+
+export interface ScanState {
+  status: ScanStatus
+  requested_at: string | null
+  started_at: string | null
+  finished_at: string | null
+  failure_reason: string | null
+}
+
+/**
+ * The state of a scan and, next to it, the last result. The fields of the result are absent when
+ * there is none.
+ */
+export type ScanReport<R> = ScanState & Partial<R>
+
+export interface ScanSummary {
+  scan: ScanState
+  /** Counts of the last result, `null` without one. */
+  vulnerability_summary: VulnerabilitySummary | null
+}
+
+export interface NpmPackageTreeEntry extends ScanSummary {
   name: string
   versions: NpmPackageVersionEntry[]
   /** The package has more versions than the list carries (capped at 200). */
   truncated: boolean
-  vulnerability_summary: VulnerabilitySummary
 }
 
-export interface DockerImageTreeEntry {
+export interface DockerImageTreeEntry extends ScanSummary {
   image_name: string
   tags: string[]
   /** The image has more tags than the list carries (capped at 100). */
   truncated: boolean
-  vulnerability_summary: VulnerabilitySummary
 }
 
 export type RepositoryPackages =
   | { format: 'npm'; packages: NpmPackageTreeEntry[]; next_after?: string | null }
   | { format: 'docker'; images: DockerImageTreeEntry[]; next_after?: string | null }
 
-export interface NpmVersionDetail {
+export interface NpmVersionDetail extends ScanSummary {
   version: string
   published_at: string
   size_bytes: number
@@ -100,7 +121,7 @@ export interface NpmPackageDetails {
   downloads_7d: number
 }
 
-export interface DockerTagDetail {
+export interface DockerTagDetail extends ScanSummary {
   tag: string
   digest: string
   media_type: string
@@ -131,6 +152,8 @@ export interface NpmDependencyAuditFinding {
   dependency_name: string
   dependency_version: string
   advisory: NpmAdvisory
+  /** When a later scan first reported it, `null` if the first one did. */
+  discovered_at: string | null
 }
 
 export interface NpmDependencyAuditResult {
@@ -148,9 +171,13 @@ export interface DockerVulnerability {
   severity: string
   title: string | null
   primary_url: string | null
+  /** When a later scan first reported it, `null` if the first one did. */
+  discovered_at: string | null
 }
 
 export interface DockerImageScanResult {
   scanned_at: string
+  /** Date of the vulnerability database the scan used. */
+  database_updated_at: string | null
   vulnerabilities: DockerVulnerability[]
 }

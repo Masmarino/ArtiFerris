@@ -11,6 +11,7 @@ import {
   RepositoryPackages,
   RepositorySummary,
   RepositoryType,
+  ScanReport,
 } from '../domain/repository.entity'
 import { REPOSITORY_PORT } from './repository.port'
 import { TokenScopedCache } from '../../shared/token-scoped-cache'
@@ -105,7 +106,7 @@ export class RepositoriesService {
     id: string,
     name: string,
     version: string,
-  ): Observable<NpmDependencyAuditResult | null> {
+  ): Observable<ScanReport<NpmDependencyAuditResult>> {
     return this.port.getDependencyAudit(id, name, version)
   }
 
@@ -113,7 +114,7 @@ export class RepositoriesService {
     id: string,
     name: string,
     version: string,
-  ): Observable<NpmDependencyAuditResult> {
+  ): Observable<ScanReport<NpmDependencyAuditResult>> {
     return this.port.scanDependencyTree(id, name, version)
   }
 
@@ -133,11 +134,15 @@ export class RepositoriesService {
     id: string,
     imageName: string,
     tag: string,
-  ): Observable<DockerImageScanResult | null> {
+  ): Observable<ScanReport<DockerImageScanResult>> {
     return this.port.getDockerImageScan(id, imageName, tag)
   }
 
-  scanDockerImage(id: string, imageName: string, tag: string): Observable<DockerImageScanResult> {
+  scanDockerImage(
+    id: string,
+    imageName: string,
+    tag: string,
+  ): Observable<ScanReport<DockerImageScanResult>> {
     return this.port.scanDockerImage(id, imageName, tag)
   }
 }

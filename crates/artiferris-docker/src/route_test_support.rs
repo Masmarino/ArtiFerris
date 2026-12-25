@@ -13,7 +13,7 @@ use artiferris_application::use_cases::docker_manifest_cache::CacheProxiedManife
 use artiferris_application::use_cases::docker_manifest_delete::DeleteManifestUseCase;
 use artiferris_application::use_cases::docker_manifest_get::GetManifestUseCase;
 use artiferris_application::use_cases::docker_manifest_put::PutManifestUseCase;
-use artiferris_application::use_cases::docker_scan::ScanDockerImageUseCase;
+use artiferris_application::use_cases::artifact_scan::RequestArtifactScanUseCase;
 use artiferris_application::use_cases::docker_upload::{CompleteBlobUploadUseCase, MonolithicBlobUploadUseCase, PatchBlobUploadUseCase, StartBlobUploadUseCase};
 use artiferris_application::use_cases::personal_repository::{CreateUserProjectUseCase, ReservePersonalOrganizationUseCase};
 use artiferris_application::use_cases::resolve_personal_repository::ResolvePersonalRepositoryUseCase;
@@ -21,10 +21,8 @@ use artiferris_infrastructure::filesystem_docker_blob_store::FilesystemDockerBlo
 use artiferris_infrastructure::http_remote_docker_registry::HttpRemoteDockerRegistry;
 use artiferris_infrastructure::jwt_docker_token_issuer::JwtDockerTokenIssuer;
 use artiferris_infrastructure::postgres::api_token_repository::PostgresApiTokenRepository;
-use artiferris_infrastructure::postgres::docker_image_scan_repository::PostgresDockerImageScanRepository;
 use artiferris_infrastructure::postgres::docker_manifest_repository::PostgresDockerManifestRepository;
 use artiferris_infrastructure::postgres::docker_upload_session_repository::PostgresDockerUploadSessionRepository;
-use artiferris_infrastructure::trivy_docker_image_scanner::TrivyDockerImageScanner;
 use artiferris_infrastructure::postgres::event_publisher::PostgresEventPublisher;
 use artiferris_infrastructure::postgres::organization_repository::PostgresOrganizationRepository;
 use artiferris_infrastructure::postgres::package_repository_store::PostgresPackageRepositoryStore;
@@ -55,8 +53,6 @@ pub async fn test_state_with_cache_ttl(pool: PgPool, root: &Path, cache_ttl: std
     let remote: Arc<dyn artiferris_domain::docker_remote::RemoteDockerRegistryPort> = Arc::new(HttpRemoteDockerRegistry::new());
     let token_issuer: Arc<dyn artiferris_domain::docker_registry::DockerTokenIssuerPort> = Arc::new(JwtDockerTokenIssuer::new("test-secret".to_string()));
     let events: Arc<dyn artiferris_domain::audit::EventPublisherPort> = Arc::new(PostgresEventPublisher::new(pool.clone()));
-    let docker_image_scans: Arc<dyn artiferris_domain::docker_scan::DockerImageScanRepositoryPort> = Arc::new(PostgresDockerImageScanRepository::new(pool.clone()));
-    let docker_scanner: Arc<dyn artiferris_domain::docker_scan::DockerImageScannerPort> = Arc::new(TrivyDockerImageScanner::new("127.0.0.1:0".to_string()));
     let list_catalog = Arc::new(ListCatalogUseCase::new(manifests.clone()));
     let resolve_personal_repository = Arc::new(ResolvePersonalRepositoryUseCase::new(users.clone(), organizations.clone(), repositories.clone()));
 
@@ -99,12 +95,11 @@ pub async fn test_state_with_cache_ttl(pool: PgPool, root: &Path, cache_ttl: std
         list_tags: Arc::new(ListTagsUseCase::new(manifests.clone(), repositories.clone())),
         list_catalog,
         list_registry_catalog: Arc::new(ListDockerRegistryCatalogUseCase::new(repositories.clone(), permissions.clone(), manifests.clone())),
-        scan_docker_image: Arc::new(ScanDockerImageUseCase::new(
+        request_scan: Arc::new(RequestArtifactScanUseCase::new(
+            Arc::new(artiferris_infrastructure::postgres::npm_package_repository::PostgresNpmPackageRepository::new(pool.clone())),
             manifests,
-            repositories.clone(),
-            Arc::new(JwtDockerTokenIssuer::new("test-secret".to_string())),
-            docker_scanner,
-            docker_image_scans,
+            Arc::new(artiferris_infrastructure::postgres::artifact_scan_repository::PostgresScanQueue::new(pool.clone())),
+            Arc::default(),
         )),
         resolve_personal_repository,
     }

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO docker_image_scans (id, docker_manifest_id, scanned_at, database_updated_at, vulnerabilities) VALUES ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e77b8d9ed93cb46bbead28925923ae9b5674da16989306200eeaa47641515ae8"
+}

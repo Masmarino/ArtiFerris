@@ -10,6 +10,7 @@ import { NEVER, of, throwError } from 'rxjs'
 import { PackageTree } from './package-tree'
 import { RepositoriesService } from '../application/repositories.service'
 import type { RepositoryPackages } from '../domain/repository.entity'
+import { SCANNED } from '../domain/scan.fixtures'
 
 const NPM_PACKAGES: RepositoryPackages = {
   format: 'npm',
@@ -31,6 +32,7 @@ const NPM_PACKAGES: RepositoryPackages = {
         },
       ],
       truncated: false,
+      scan: SCANNED,
       vulnerability_summary: { critical: 0, high: 2, medium: 0, low: 0 },
     },
     {
@@ -44,6 +46,7 @@ const NPM_PACKAGES: RepositoryPackages = {
         },
       ],
       truncated: false,
+      scan: SCANNED,
       vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
     },
   ],
@@ -60,6 +63,7 @@ const NPM_PACKAGES_PAGE_2 = {
     },
   ],
   truncated: false,
+  scan: SCANNED,
   vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
 }
 
@@ -70,6 +74,7 @@ const DOCKER_IMAGES: RepositoryPackages = {
       image_name: 'acme-api',
       tags: ['latest', 'v1.0.0', 'v1.1.0'],
       truncated: false,
+      scan: SCANNED,
       vulnerability_summary: { critical: 1, high: 0, medium: 0, low: 4 },
     },
   ],
@@ -147,6 +152,7 @@ export const TruncatedPackage: Story = {
           name: 'busy-lib',
           versions: FULL_VERSIONS,
           truncated: true,
+          scan: SCANNED,
           vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
         },
         NPM_PACKAGES.packages[1],
@@ -169,6 +175,7 @@ export const TruncatedDockerImage: Story = {
           image_name: 'busy-image',
           tags: Array.from({ length: 100 }, (_, i) => `t${i}`),
           truncated: true,
+          scan: SCANNED,
           vulnerability_summary: { critical: 0, high: 0, medium: 0, low: 0 },
         },
       ],

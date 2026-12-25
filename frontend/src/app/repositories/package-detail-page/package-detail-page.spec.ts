@@ -7,6 +7,7 @@ import { PackageDetailPage } from './package-detail-page'
 import { ConfirmService } from '../../shared/confirm.service'
 import { PageTitleService } from '../../shell/page-title.service'
 import { repositoryProviders } from '../infrastructure/repository.providers'
+import { NOT_SCANNED, SCANNED, UNSCANNED, scanState } from '../domain/scan.fixtures'
 
 function render(
   params: { id?: string; format?: string; name?: string } = {},
@@ -94,7 +95,7 @@ function flushDockerScan(
   repositoryId: string,
   imageName: string,
   tag: string,
-  result: object | null = null,
+  result: object | null = NOT_SCANNED,
 ) {
   httpMock
     .expectOne(`/api/repositories/${repositoryId}/packages/docker/${imageName}/tags/${tag}/scan`)
@@ -106,7 +107,7 @@ function flushDependencyAudit(
   repositoryId: string,
   name: string,
   version: string,
-  result: object | null = null,
+  result: object | null = NOT_SCANNED,
 ) {
   httpMock
     .expectOne(
@@ -144,6 +145,7 @@ describe('PackageDetailPage', () => {
           deprecated: true,
           deprecated_message: 'use v2',
           shasum: 'abc',
+          ...UNSCANNED,
         },
       ],
       dist_tags: [{ tag: 'latest', version: '1.1.0' }],
@@ -170,6 +172,7 @@ describe('PackageDetailPage', () => {
       deprecated: false,
       deprecated_message: null,
       shasum: 'abc',
+      ...UNSCANNED,
       provenance,
     })
     httpMock.expectOne('/api/repositories/repo-1/packages/npm/left-pad').flush({
@@ -203,6 +206,7 @@ describe('PackageDetailPage', () => {
       deprecated: false,
       deprecated_message: null,
       shasum: 'abc',
+      ...UNSCANNED,
     })
     httpMock.expectOne('/api/repositories/repo-1/packages/npm/left-pad').flush({
       name: 'left-pad',
@@ -234,6 +238,7 @@ describe('PackageDetailPage', () => {
           deprecated: false,
           deprecated_message: null,
           shasum: 'a',
+          ...UNSCANNED,
         },
       ],
       dist_tags: [],
@@ -276,6 +281,7 @@ describe('PackageDetailPage', () => {
           deprecated: false,
           deprecated_message: null,
           shasum: 'a',
+          ...UNSCANNED,
         },
       ],
       dist_tags: [],
@@ -309,6 +315,7 @@ describe('PackageDetailPage', () => {
           deprecated: false,
           deprecated_message: null,
           shasum: 'a',
+          ...UNSCANNED,
         },
       ],
       dist_tags: [],
@@ -348,6 +355,7 @@ describe('PackageDetailPage', () => {
           tag: 'latest',
           digest: 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd',
           media_type: 'application/vnd.docker.distribution.manifest.v2+json',
+          ...UNSCANNED,
           created_at: '2026-01-01T00:00:00Z',
           size_bytes: null,
         },
@@ -382,6 +390,7 @@ describe('PackageDetailPage', () => {
           tag: 'latest',
           digest: 'sha256:0123456789abcdef',
           media_type: 'application/vnd.docker.distribution.manifest.v2+json',
+          ...UNSCANNED,
           created_at: '2026-01-01T00:00:00Z',
           size_bytes: null,
         },
@@ -438,6 +447,7 @@ describe('PackageDetailPage', () => {
           tag: 'latest',
           digest: 'sha256:0123456789abcdef',
           media_type: 'application/vnd.docker.distribution.manifest.v2+json',
+          ...UNSCANNED,
           created_at: '2026-01-01T00:00:00Z',
           size_bytes: null,
         },
@@ -496,6 +506,7 @@ describe('PackageDetailPage', () => {
           tag: 'latest',
           digest: 'sha256:aaaa',
           media_type: 'application/vnd.docker.distribution.manifest.v2+json',
+          ...UNSCANNED,
           created_at: '2026-01-01T00:00:00Z',
           size_bytes: null,
         },
@@ -557,6 +568,7 @@ describe('PackageDetailPage', () => {
             deprecated: false,
             deprecated_message: null,
             shasum: 'a',
+            ...UNSCANNED,
           },
         ],
         dist_tags: [],
@@ -699,6 +711,7 @@ describe('PackageDetailPage', () => {
             deprecated: false,
             deprecated_message: null,
             shasum: 'a',
+            ...UNSCANNED,
           },
         ],
         dist_tags: [],
@@ -712,7 +725,7 @@ describe('PackageDetailPage', () => {
 
     it('prompts to run a scan when none has been recorded yet', () => {
       const { fixture, httpMock } = renderWithDetails()
-      flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0', null)
+      flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0')
       fixture.detectChanges()
 
       expect(fixture.nativeElement.querySelector('.gbt-empty-state__heading').textContent).toBe(
@@ -723,6 +736,7 @@ describe('PackageDetailPage', () => {
     it('shows the last persisted scan result including findings', () => {
       const { fixture, httpMock } = renderWithDetails()
       flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0', {
+        ...SCANNED,
         scanned_at: '2026-01-05T00:00:00Z',
         packages_scanned: 42,
         truncated: false,
@@ -753,6 +767,7 @@ describe('PackageDetailPage', () => {
     it('shows a truncation notice when the scan hit its cap', () => {
       const { fixture, httpMock } = renderWithDetails()
       flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0', {
+        ...SCANNED,
         scanned_at: '2026-01-05T00:00:00Z',
         packages_scanned: 500,
         truncated: true,
@@ -775,7 +790,7 @@ describe('PackageDetailPage', () => {
 
     it('tells the user to wait when starting a scan answers a 429', () => {
       const { fixture, httpMock } = renderWithDetails()
-      flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0', null)
+      flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0')
       fixture.detectChanges()
       const buttons: HTMLButtonElement[] = Array.from(
         fixture.nativeElement.querySelectorAll('gbt-button button'),
@@ -794,7 +809,7 @@ describe('PackageDetailPage', () => {
 
     it('triggers a fresh scan and shows the new result when the button is clicked', () => {
       const { fixture, httpMock } = renderWithDetails()
-      flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0', null)
+      flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0')
       fixture.detectChanges()
 
       const buttons: HTMLButtonElement[] = Array.from(
@@ -809,6 +824,7 @@ describe('PackageDetailPage', () => {
       )
       expect(req.request.method).toBe('POST')
       req.flush({
+        ...SCANNED,
         scanned_at: '2026-01-06T00:00:00Z',
         packages_scanned: 3,
         truncated: false,
@@ -819,6 +835,133 @@ describe('PackageDetailPage', () => {
       const text = fixture.nativeElement.textContent as string
       expect(text).toContain("Aucune vulnérabilité connue dans l'arbre de dépendances")
       expect(text).toContain('3')
+    })
+
+    describe('while a scan runs', () => {
+      const url = '/api/repositories/repo-1/packages/npm/left-pad/versions/1.0.0/dependency-audit'
+      const RESULT = {
+        scanned_at: '2026-01-05T00:00:00Z',
+        packages_scanned: 42,
+        truncated: false,
+        findings: [],
+      }
+      const textOf = (fixture: { nativeElement: HTMLElement }) => fixture.nativeElement.textContent
+
+      beforeEach(() => vi.useFakeTimers())
+      afterEach(() => vi.useRealTimers())
+
+      it('follows it to its end, then refreshes the counts of the list', () => {
+        const { fixture, httpMock } = renderWithDetails()
+        flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0', scanState('pending'))
+        fixture.detectChanges()
+        expect(textOf(fixture)).toContain('Analyse en attente')
+        expect(textOf(fixture)).not.toContain('Aucune vulnérabilité connue dans')
+
+        vi.advanceTimersByTime(3_000)
+        httpMock.expectOne(url).flush(scanState('scanning'))
+        fixture.detectChanges()
+        expect(textOf(fixture)).toContain('Analyse en cours')
+
+        vi.advanceTimersByTime(4_500)
+        httpMock.expectOne(url).flush({ ...SCANNED, ...RESULT })
+        httpMock.expectOne('/api/repositories/repo-1/packages/npm/left-pad').flush({
+          name: 'left-pad',
+          versions: [
+            {
+              version: '1.0.0',
+              published_at: '2026-01-01T00:00:00Z',
+              size_bytes: 1024,
+              deprecated: false,
+              deprecated_message: null,
+              shasum: 'a',
+              scan: SCANNED,
+              vulnerability_summary: { critical: 7, high: 0, medium: 0, low: 0 },
+            },
+          ],
+          dist_tags: [],
+          readme_html: null,
+          registry_url: 'http://localhost:4200/npm/u/alice/repo-1/',
+        })
+        fixture.detectChanges()
+        expect(textOf(fixture)).toContain("Aucune vulnérabilité connue dans l'arbre")
+        expect(
+          fixture.nativeElement.querySelector('.vuln-summary__circle--critical').textContent,
+        ).toContain('7')
+
+        vi.advanceTimersByTime(120_000)
+        httpMock.expectNone(url)
+      })
+
+      it('keeps the previous result readable', () => {
+        const { fixture, httpMock } = renderWithDetails()
+        flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0', {
+          ...scanState('scanning'),
+          ...RESULT,
+        })
+        fixture.detectChanges()
+
+        expect(textOf(fixture)).toContain('Analyse en cours')
+        expect(textOf(fixture)).toContain("celui de l'analyse précédente")
+        expect(textOf(fixture)).toContain('42 dépendances analysées')
+      })
+
+      it('stops asking once the page is left', () => {
+        const { fixture, httpMock } = renderWithDetails()
+        flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0', scanState('scanning'))
+        fixture.destroy()
+
+        vi.advanceTimersByTime(120_000)
+        httpMock.expectNone(url)
+      })
+    })
+
+    it('says why the last scan failed, and never that there is no vulnerability', () => {
+      const { fixture, httpMock } = renderWithDetails()
+      flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0', scanState('failed'))
+      fixture.detectChanges()
+
+      const text = fixture.nativeElement.textContent as string
+      expect(text).toContain('La dernière analyse a échoué')
+      expect(text).toContain('le registre npm public est injoignable.')
+      expect(text).not.toContain("Aucune vulnérabilité connue dans l'arbre")
+      expect(text).not.toContain('Aucune analyse')
+    })
+
+    it('marks the vulnerabilities an earlier scan did not know', () => {
+      const { fixture, httpMock } = renderWithDetails()
+      const finding = (name: string, discovered_at: string | null) => ({
+        dependency_name: name,
+        dependency_version: '1.0.0',
+        advisory: {
+          id: 1,
+          url: 'https://example.com',
+          title: name,
+          severity: 'high',
+          vulnerable_versions: '*',
+          cwe: [],
+          cvss_score: null,
+        },
+        discovered_at,
+      })
+      flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0', {
+        ...SCANNED,
+        scanned_at: '2026-01-05T00:00:00Z',
+        packages_scanned: 3,
+        truncated: false,
+        findings: [
+          finding('known', null),
+          finding('fresh', new Date(Date.now() - 86_400_000).toISOString()),
+          finding('old', '2020-01-01T00:00:00Z'),
+        ],
+      })
+      fixture.detectChanges()
+
+      const marked = Array.from(
+        fixture.nativeElement.querySelectorAll('.package-detail__advisory') as NodeListOf<Element>,
+      ).filter((row) => row.querySelector('.new-finding'))
+      expect(
+        marked.map((row) => row.querySelector('a')?.textContent?.trim().split(' ')[0]),
+      ).toEqual(['fresh'])
     })
   })
 
@@ -833,6 +976,7 @@ describe('PackageDetailPage', () => {
             tag: 'latest',
             digest: 'sha256:aaaa',
             media_type: 'application/vnd.docker.distribution.manifest.v2+json',
+            ...UNSCANNED,
             created_at: '2026-01-01T00:00:00Z',
             size_bytes: null,
           },
@@ -844,7 +988,7 @@ describe('PackageDetailPage', () => {
 
     it('prompts to run a scan when none has been recorded yet', () => {
       const { fixture, httpMock } = renderWithDetails()
-      flushDockerScan(httpMock, 'repo-1', 'my-app', 'latest', null)
+      flushDockerScan(httpMock, 'repo-1', 'my-app', 'latest')
       fixture.detectChanges()
 
       expect(fixture.nativeElement.querySelector('.gbt-empty-state__heading').textContent).toBe(
@@ -855,6 +999,7 @@ describe('PackageDetailPage', () => {
     it('shows the last persisted scan result including vulnerabilities', () => {
       const { fixture, httpMock } = renderWithDetails()
       flushDockerScan(httpMock, 'repo-1', 'my-app', 'latest', {
+        ...SCANNED,
         scanned_at: '2026-01-05T00:00:00Z',
         vulnerabilities: [
           {
@@ -880,6 +1025,7 @@ describe('PackageDetailPage', () => {
     it('shows a reassuring message when no vulnerabilities are found', () => {
       const { fixture, httpMock } = renderWithDetails()
       flushDockerScan(httpMock, 'repo-1', 'my-app', 'latest', {
+        ...SCANNED,
         scanned_at: '2026-01-05T00:00:00Z',
         vulnerabilities: [],
       })
@@ -892,7 +1038,7 @@ describe('PackageDetailPage', () => {
 
     it('triggers a fresh scan and shows the new result when the button is clicked', () => {
       const { fixture, httpMock } = renderWithDetails()
-      flushDockerScan(httpMock, 'repo-1', 'my-app', 'latest', null)
+      flushDockerScan(httpMock, 'repo-1', 'my-app', 'latest')
       fixture.detectChanges()
 
       const buttons: HTMLButtonElement[] = Array.from(
@@ -907,6 +1053,7 @@ describe('PackageDetailPage', () => {
       )
       expect(req.request.method).toBe('POST')
       req.flush({
+        ...SCANNED,
         scanned_at: '2026-01-06T00:00:00Z',
         vulnerabilities: [],
       })
@@ -941,6 +1088,7 @@ describe('PackageDetailPage', () => {
             tag: 'latest',
             digest: 'sha256:aaaa',
             media_type: 'application/vnd.docker.distribution.manifest.v2+json',
+            ...UNSCANNED,
             created_at: '2026-01-01T00:00:00Z',
             size_bytes: null,
           },
@@ -965,6 +1113,7 @@ describe('PackageDetailPage', () => {
     it('sorts vulnerabilities from most to least critical regardless of scan order', () => {
       const { fixture, httpMock } = renderWithDetails()
       flushDockerScan(httpMock, 'repo-1', 'my-app', 'latest', {
+        ...SCANNED,
         scanned_at: '2026-01-05T00:00:00Z',
         vulnerabilities: [
           vuln('v-low', 'LOW'),
@@ -985,6 +1134,7 @@ describe('PackageDetailPage', () => {
       const { fixture, httpMock } = renderWithDetails()
       const vulnerabilities = Array.from({ length: 25 }, (_, i) => vuln(`v-${i}`, 'LOW'))
       flushDockerScan(httpMock, 'repo-1', 'my-app', 'latest', {
+        ...SCANNED,
         scanned_at: '2026-01-05T00:00:00Z',
         vulnerabilities,
       })
@@ -1010,6 +1160,7 @@ describe('PackageDetailPage', () => {
         vuln('v-critical', 'CRITICAL'),
       ]
       flushDockerScan(httpMock, 'repo-1', 'my-app', 'latest', {
+        ...SCANNED,
         scanned_at: '2026-01-05T00:00:00Z',
         vulnerabilities,
       })
@@ -1039,6 +1190,7 @@ describe('PackageDetailPage', () => {
     it('shows a no-match message when the filter matches nothing', () => {
       const { fixture, httpMock } = renderWithDetails()
       flushDockerScan(httpMock, 'repo-1', 'my-app', 'latest', {
+        ...SCANNED,
         scanned_at: '2026-01-05T00:00:00Z',
         vulnerabilities: [vuln('v-low', 'LOW')],
       })
@@ -1073,6 +1225,7 @@ describe('PackageDetailPage', () => {
             deprecated: false,
             deprecated_message: null,
             shasum: 'a',
+            ...UNSCANNED,
           },
         ],
         dist_tags: [],
@@ -1103,6 +1256,7 @@ describe('PackageDetailPage', () => {
     it('sorts findings from most to least critical', () => {
       const { fixture, httpMock } = renderWithDetails()
       flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0', {
+        ...SCANNED,
         scanned_at: '2026-01-05T00:00:00Z',
         packages_scanned: 3,
         truncated: false,
@@ -1121,6 +1275,7 @@ describe('PackageDetailPage', () => {
       const { fixture, httpMock } = renderWithDetails()
       const findings = Array.from({ length: 22 }, (_, i) => finding(i, 'low'))
       flushDependencyAudit(httpMock, 'repo-1', 'left-pad', '1.0.0', {
+        ...SCANNED,
         scanned_at: '2026-01-05T00:00:00Z',
         packages_scanned: 22,
         truncated: false,
@@ -1145,6 +1300,7 @@ describe('PackageDetailPage', () => {
           deprecated: false,
           deprecated_message: null,
           shasum: 'a',
+          ...UNSCANNED,
         },
       ],
       dist_tags: [],
@@ -1175,6 +1331,7 @@ describe('PackageDetailPage', () => {
           tag: 'latest',
           digest: 'sha256:aaaa',
           media_type: 'application/vnd.docker.distribution.manifest.v2+json',
+          ...UNSCANNED,
           created_at: '2026-01-01T00:00:00Z',
           size_bytes: null,
         },
@@ -1264,6 +1421,7 @@ describe('PackageDetailPage', () => {
           ...t,
           digest: 'sha256:aaaa',
           media_type: 'application/vnd.oci.image.manifest.v1+json',
+          ...UNSCANNED,
           created_at: '2026-01-01T00:00:00Z',
         })),
       })
@@ -1315,7 +1473,7 @@ describe('PackageDetailPage', () => {
       )
       expect(Array.from(el.querySelectorAll('th')).map((th) => th.textContent)).toContain('Taille')
       const sizes = Array.from(el.querySelectorAll('tbody tr')).map((row) =>
-        row.querySelectorAll('td')[4].textContent!.trim(),
+        row.querySelectorAll('td')[5].textContent!.trim(),
       )
       expect(sizes).toEqual(['1,5 Mo', '—'])
     })
@@ -1332,6 +1490,7 @@ describe('PackageDetailPage', () => {
           deprecated: false,
           deprecated_message: null,
           shasum: 'a',
+          ...UNSCANNED,
         },
       ],
       dist_tags: [{ tag: 'latest', version: '1.0.0' }],
@@ -1441,12 +1600,8 @@ describe('PackageDetailPage', () => {
         '/api/repositories/repo-1/packages/npm/right-pad/versions/1.0.0/dependency-audit',
       )
 
-      currentDepAudit.flush(null)
-      staleDepAudit.flush({
-        findings: [FINDING],
-        truncated: false,
-        scanned_at: '2026-01-01T00:00:00Z',
-      })
+      currentDepAudit.flush(NOT_SCANNED)
+      expect(staleDepAudit.cancelled).toBe(true)
       fixture.detectChanges()
 
       expect(fixture.componentInstance.depAuditResult()).toBeNull()
@@ -1461,7 +1616,12 @@ describe('PackageDetailPage', () => {
       httpMock.expectOne('/api/repositories/repo-1/packages/npm/left-pad/audit').flush([ADVISORY])
       httpMock
         .expectOne('/api/repositories/repo-1/packages/npm/left-pad/versions/1.0.0/dependency-audit')
-        .flush({ findings: [FINDING], truncated: false, scanned_at: '2026-01-01T00:00:00Z' })
+        .flush({
+          findings: [FINDING],
+          truncated: false,
+          ...SCANNED,
+          scanned_at: '2026-01-01T00:00:00Z',
+        })
       expect(fixture.componentInstance.depAuditResult()).not.toBeNull()
 
       navigateToB(fixture, paramMap$, { id: 'repo-1', format: 'npm', name: 'empty-pkg' })
@@ -1503,6 +1663,7 @@ describe('PackageDetailPage', () => {
             digest: 'sha256:aaaa',
             size_bytes: 1,
             media_type: 'application/vnd.oci.image.manifest.v1+json',
+            ...UNSCANNED,
             created_at: '2026-01-01T00:00:00Z',
           },
         ],
@@ -1529,21 +1690,8 @@ describe('PackageDetailPage', () => {
         '/api/repositories/repo-1/packages/docker/beta/tags/latest/scan',
       )
 
-      currentScan.flush(null)
-      staleScan.flush({
-        scanned_at: '2026-01-01T00:00:00Z',
-        vulnerabilities: [
-          {
-            id: 'CVE-2026-0001',
-            package: 'openssl',
-            installed_version: '1',
-            fixed_version: null,
-            severity: 'CRITICAL',
-            title: 'bad',
-            primary_url: null,
-          },
-        ],
-      })
+      currentScan.flush(NOT_SCANNED)
+      expect(staleScan.cancelled).toBe(true)
       fixture.detectChanges()
 
       expect(fixture.componentInstance.imageScanResult()).toBeNull()

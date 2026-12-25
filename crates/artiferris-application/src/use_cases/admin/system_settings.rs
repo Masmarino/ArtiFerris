@@ -48,6 +48,9 @@ pub(super) fn validate_settings(settings: &SystemSettings) -> Result<(), Applica
     if !(1..=720).contains(&settings.session_ttl_hours) {
         return Err(ApplicationError::InvalidSystemSettings("session_ttl_hours must be between 1 and 720 (30 days)".to_string()));
     }
+    if !(0..=720).contains(&settings.rescan_interval_hours) {
+        return Err(ApplicationError::InvalidSystemSettings("rescan_interval_hours must be between 0 (off) and 720 (30 days)".to_string()));
+    }
     Ok(())
 }
 
@@ -71,7 +74,7 @@ mod tests {
         let org_id = Uuid::new_v4();
         let settings = Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) });
         let use_case = UpdateSystemSettingsUseCase::new(settings.clone());
-        let updated = SystemSettings { max_login_attempts: 5, login_attempt_window_seconds: 60, session_ttl_hours: 1, registration_enabled: false, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true };
+        let updated = SystemSettings { max_login_attempts: 5, login_attempt_window_seconds: 60, session_ttl_hours: 1, registration_enabled: false, seo_indexing_enabled: false, seo_indexing_blocked: false, public_page_enabled: true, rescan_interval_hours: 0 };
 
         use_case.execute(org_id, updated, None).await.unwrap();
 
@@ -99,5 +102,16 @@ mod tests {
         let err = use_case.execute(org_id, SystemSettings { session_ttl_hours: 10_000, ..SystemSettings::defaults() }, None).await.unwrap_err();
 
         assert!(matches!(err, ApplicationError::InvalidSystemSettings(_)));
+    }
+
+    #[tokio::test]
+    async fn update_system_settings_rejects_a_rescan_interval_out_of_range() {
+        let settings = Arc::new(FakeSystemSettings { settings: Mutex::new(HashMap::new()) });
+        let use_case = UpdateSystemSettingsUseCase::new(settings);
+
+        for hours in [-1, 721] {
+            let err = use_case.execute(Uuid::new_v4(), SystemSettings { rescan_interval_hours: hours, ..SystemSettings::defaults() }, None).await.unwrap_err();
+            assert!(matches!(err, ApplicationError::InvalidSystemSettings(_)), "{hours}");
+        }
     }
 }

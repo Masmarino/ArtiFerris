@@ -20,6 +20,19 @@
         (ngModelChange)="registrationEnabled.set($event)"
       />
 
+      @if (showRescan()) {
+        <section class="seo">
+          <h3>{{ 'admin.system.rescan' | transloco }}</h3>
+          <gbt-input
+            [label]="rescanField.labelKey | transloco"
+            [ngModel]="rescanIntervalHours()"
+            (ngModelChange)="rescanIntervalHours.set($event)"
+            [errorMessage]="fieldError(rescanField)"
+          />
+          <p class="seo__hint">{{ 'admin.system.rescanHint' | transloco }}</p>
+        </section>
+      }
+
       @if (showSeoIndexing()) {
         <section class="seo">
           <h3>{{ 'admin.system.seo' | transloco }}</h3>

@@ -180,7 +180,7 @@ mod tests {
     use artiferris_domain::docker_registry::DockerGrantedScope;
 
     fn user(is_super_admin: bool, organization_id: Uuid) -> DockerAuthUser {
-        DockerAuthUser { user_id: Uuid::new_v4(), is_super_admin, organization_id, granted_scope: None, grant: Arc::new(TokenGrant::packages()) }
+        DockerAuthUser { user_id: Uuid::new_v4(), is_super_admin, organization_id, granted_scope: None, grant: Arc::new(TokenGrant::packages()), is_scanner: false }
     }
 
     fn repo(organization_id: Uuid, format: RepositoryFormat, repo_type: RepositoryType) -> PackageRepositorySummary {
@@ -398,6 +398,7 @@ mod tests {
                 actions: vec!["pull".to_string()],
                 granted_repository_id: Some(repo_a_id),
             }),
+            is_scanner: false,
         };
 
         let result = require_granted_action(&user, repo_b_id, "backend", "pull");
@@ -419,6 +420,7 @@ mod tests {
                 actions: vec!["pull".to_string()],
                 granted_repository_id: Some(repo_id),
             }),
+            is_scanner: false,
         };
 
         let result = require_granted_action(&user, repo_id, "backend", "pull");

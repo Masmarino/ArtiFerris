@@ -15,7 +15,9 @@ import type {
   NpmDependencyAuditResult,
   NpmPackageDetails,
   RepositorySummary,
+  ScanReport,
 } from '../domain/repository.entity'
+import { NOT_SCANNED, SCANNED, UNSCANNED } from '../domain/scan.fixtures'
 
 const NPM_DETAILS: NpmPackageDetails = {
   name: '@acme/ui',
@@ -27,6 +29,7 @@ const NPM_DETAILS: NpmPackageDetails = {
       deprecated: false,
       deprecated_message: null,
       shasum: 'abc',
+      ...UNSCANNED,
       provenance: { status: 'unverified', predicate_type: 'https://slsa.dev/provenance/v1' },
     },
     {
@@ -36,6 +39,7 @@ const NPM_DETAILS: NpmPackageDetails = {
       deprecated: true,
       deprecated_message: 'Use 1.2.0 instead.',
       shasum: 'def',
+      ...UNSCANNED,
       provenance: null,
     },
   ],
@@ -58,7 +62,8 @@ const NPM_ADVISORIES: NpmAdvisory[] = [
   },
 ]
 
-const DEP_AUDIT: NpmDependencyAuditResult = {
+const DEP_AUDIT: ScanReport<NpmDependencyAuditResult> = {
+  ...SCANNED,
   scanned_at: '2026-09-02T00:00:00Z',
   packages_scanned: 42,
   truncated: false,
@@ -66,6 +71,7 @@ const DEP_AUDIT: NpmDependencyAuditResult = {
     {
       dependency_name: 'lodash',
       dependency_version: '4.17.15',
+      discovered_at: null,
       advisory: {
         id: 2002,
         url: 'https://example.com/advisory/2002',
@@ -89,6 +95,7 @@ const DOCKER_DETAILS: DockerImageDetails = {
       tag: 'latest',
       digest: 'sha256:abcdef0123456789',
       media_type: 'application/vnd.oci.image.manifest.v1+json',
+      ...UNSCANNED,
       created_at: '2026-09-01T00:00:00Z',
       size_bytes: 48_234_496,
     },
@@ -96,14 +103,17 @@ const DOCKER_DETAILS: DockerImageDetails = {
       tag: 'v1.0.0',
       digest: 'sha256:0123456789abcdef',
       media_type: 'application/vnd.oci.image.manifest.v1+json',
+      ...UNSCANNED,
       created_at: '2026-08-01T00:00:00Z',
       size_bytes: null,
     },
   ],
 }
 
-const IMAGE_SCAN: DockerImageScanResult = {
+const IMAGE_SCAN: ScanReport<DockerImageScanResult> = {
+  ...SCANNED,
   scanned_at: '2026-09-02T00:00:00Z',
+  database_updated_at: null,
   vulnerabilities: [
     {
       id: 'CVE-2026-1234',
@@ -113,6 +123,7 @@ const IMAGE_SCAN: DockerImageScanResult = {
       severity: 'CRITICAL',
       title: 'Buffer overflow',
       primary_url: 'https://example.com/cve/2026-1234',
+      discovered_at: null,
     },
   ],
 }
@@ -590,7 +601,7 @@ export const DockerImageWithoutTags: Story = {
 }
 
 const depScan = withRepositories({
-  getDependencyAudit: fn(() => of(null)),
+  getDependencyAudit: fn(() => of(NOT_SCANNED)),
   scanDependencyTree: fn(() => of(DEP_AUDIT)),
 })
 export const DependencyScanNeverRun: Story = {
@@ -626,7 +637,7 @@ export const DependencyAuditTruncated: Story = {
 }
 
 const imageScan = withRepositories({
-  getDockerImageScan: fn(() => of(null)),
+  getDockerImageScan: fn(() => of(NOT_SCANNED)),
   scanDockerImage: fn(() => of(IMAGE_SCAN)),
 })
 export const DockerScanNeverRun: Story = {
@@ -664,6 +675,7 @@ const manyVersions = Array.from({ length: 25 }, (_, i) => ({
   deprecated: false,
   deprecated_message: null,
   shasum: `sha-${i}`,
+  ...UNSCANNED,
   provenance: null,
 }))
 export const PaginatedVersionHistory: Story = {

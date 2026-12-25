@@ -62,6 +62,9 @@ pub struct DependencyAuditFinding {
     pub dependency_name: String,
     pub dependency_version: String,
     pub advisory: NpmAdvisory,
+    /// When a later scan first reported it. `None` if it was already there the first time the artifact was scanned.
+    #[serde(default, with = "crate::rfc3339::option", skip_serializing_if = "Option::is_none")]
+    pub discovered_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -76,14 +79,26 @@ pub struct DependencyAuditResult {
     pub findings: Vec<DependencyAuditFinding>,
 }
 
+impl DependencyAuditResult {
+    /// Dates what `previous`, the last result for the same version, did not have. A dependency that resolves to another
+    /// version is not a new vulnerability.
+    pub fn date_discoveries(&mut self, previous: Option<&Self>) {
+        let Some(previous) = previous else { return };
+        let known: HashMap<(i64, &str), Option<OffsetDateTime>> =
+            previous.findings.iter().map(|f| ((f.advisory.id, f.dependency_name.as_str()), f.discovered_at)).collect();
+        for finding in &mut self.findings {
+            finding.discovered_at = known.get(&(finding.advisory.id, finding.dependency_name.as_str())).copied().unwrap_or(Some(self.scanned_at));
+        }
+    }
+}
+
 #[async_trait]
 pub trait DependencyAuditRepositoryPort: Send + Sync {
+    /// Keeps the last `artifact_scan::RESULTS_KEPT` results of the version.
     async fn save(&self, result: &DependencyAuditResult) -> Result<(), DomainError>;
 
     /// `None` means never scanned, distinct from "scanned, no findings".
     async fn find_latest_for_version(&self, npm_package_version_id: Uuid) -> Result<Option<DependencyAuditResult>, DomainError>;
-    /// Batched form of `find_latest_for_version` across several versions in one query — a version never scanned is simply absent from the result.
-    async fn find_latest_for_versions(&self, npm_package_version_ids: &[Uuid]) -> Result<Vec<DependencyAuditResult>, DomainError>;
 }
 
 #[cfg(test)]

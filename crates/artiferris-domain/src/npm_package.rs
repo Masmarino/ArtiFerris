@@ -238,6 +238,7 @@ pub trait NpmPackageRepositoryPort: Send + Sync {
     /// in the query, so a package with thousands of versions costs no more than one with `per_package`.
     async fn list_latest_versions_for_packages(&self, npm_package_ids: &[Uuid], per_package: i64) -> Result<Vec<NpmPackageVersionSummary>, DomainError>;
 
+    async fn find_version_by_id(&self, id: Uuid) -> Result<Option<NpmPackageVersion>, DomainError>;
     async fn find_version(
         &self,
         npm_package_id: Uuid,

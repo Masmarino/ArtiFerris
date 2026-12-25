@@ -77,6 +77,14 @@ impl DockerManifestRepositoryPort for PostgresDockerManifestRepository {
         row.map(ManifestRow::into_domain).transpose()
     }
 
+    async fn find_manifest_by_id(&self, id: Uuid) -> Result<Option<DockerManifest>, DomainError> {
+        let row = sqlx::query_as!(ManifestRow, "SELECT id, package_repository_id, image_name, digest, media_type, body, created_at FROM docker_manifests WHERE id = $1", id)
+            .fetch_optional(&self.pool)
+            .await
+            .infra_err()?;
+        row.map(ManifestRow::into_domain).transpose()
+    }
+
     async fn find_manifest_by_digest(&self, repository_id: Uuid, image_name: &DockerImageName, digest: &Digest) -> Result<Option<DockerManifest>, DomainError> {
         let row = sqlx::query_as!(
             ManifestRow,
@@ -440,9 +448,9 @@ impl DockerManifestRepositoryPort for PostgresDockerManifestRepository {
         rows.into_iter().map(|r| Digest::parse(&r.digest)).collect()
     }
 
-    async fn list_tag_manifest_summaries(&self, repository_id: Uuid, image_name: &DockerImageName, limit: i64) -> Result<Vec<(String, Digest, DockerMediaType, OffsetDateTime)>, DomainError> {
+    async fn list_tag_manifest_summaries(&self, repository_id: Uuid, image_name: &DockerImageName, limit: i64) -> Result<Vec<(String, Uuid, Digest, DockerMediaType, OffsetDateTime)>, DomainError> {
         let rows = sqlx::query!(
-            "SELECT t.tag, m.digest, m.media_type, m.created_at \
+            "SELECT t.tag, m.id, m.digest, m.media_type, m.created_at \
              FROM docker_tags t JOIN docker_manifests m ON m.id = t.manifest_id \
              WHERE t.package_repository_id = $1 AND t.image_name = $2 ORDER BY t.updated_at DESC, t.tag LIMIT $3",
             repository_id,
@@ -452,7 +460,7 @@ impl DockerManifestRepositoryPort for PostgresDockerManifestRepository {
         .fetch_all(&self.pool)
         .await
         .infra_err()?;
-        rows.into_iter().map(|r| Ok((r.tag, Digest::parse(&r.digest)?, DockerMediaType::parse(&r.media_type)?, r.created_at))).collect()
+        rows.into_iter().map(|r| Ok((r.tag, r.id, Digest::parse(&r.digest)?, DockerMediaType::parse(&r.media_type)?, r.created_at))).collect()
     }
 
     async fn list_tagged_manifest_bodies(&self, repository_id: Uuid, image_name: &DockerImageName, digests: &[String], max_bytes: i64) -> Result<Vec<(Digest, Vec<u8>)>, DomainError> {

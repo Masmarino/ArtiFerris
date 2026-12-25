@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use time::OffsetDateTime;
+use artiferris_domain::artifact_scan::{ArtifactScan, ScanQueuePort, ScanTarget};
 use artiferris_domain::docker_registry::{DockerImageName, DockerManifestRepositoryPort};
 use artiferris_domain::download_stats::DownloadStatsPort;
 use artiferris_domain::npm_package::{NpmPackageName, NpmPackageRepositoryPort, NpmVersion};
@@ -20,6 +21,8 @@ pub struct NpmVersionDetail {
     pub shasum: String,
     /// The predicate type of the provenance the version was published with, whose signature was not verified.
     pub provenance_predicate_type: Option<String>,
+    /// `None` if a scan was never asked for.
+    pub scan: Option<ArtifactScan>,
 }
 
 pub struct NpmDistTagDetail {
@@ -46,11 +49,12 @@ pub struct GetNpmPackageDetailsUseCase {
     packages: Arc<dyn NpmPackageRepositoryPort>,
     readme_renderer: Arc<dyn ReadmeRendererPort>,
     download_stats: Arc<dyn DownloadStatsPort>,
+    scans: Arc<dyn ScanQueuePort>,
 }
 
 impl GetNpmPackageDetailsUseCase {
-    pub fn new(packages: Arc<dyn NpmPackageRepositoryPort>, readme_renderer: Arc<dyn ReadmeRendererPort>, download_stats: Arc<dyn DownloadStatsPort>) -> Self {
-        Self { packages, readme_renderer, download_stats }
+    pub fn new(packages: Arc<dyn NpmPackageRepositoryPort>, readme_renderer: Arc<dyn ReadmeRendererPort>, download_stats: Arc<dyn DownloadStatsPort>, scans: Arc<dyn ScanQueuePort>) -> Self {
+        Self { packages, readme_renderer, download_stats, scans }
     }
 
     pub async fn execute(&self, repository_id: Uuid, name: &NpmPackageName) -> Result<Option<NpmPackageDetails>, ApplicationError> {
@@ -69,6 +73,9 @@ impl GetNpmPackageDetailsUseCase {
         let downloads_7d = self.download_stats.downloads_last_7_days(repository_id, RepositoryFormat::Npm, name.as_str()).await?;
         let mut provenance_types = self.packages.list_provenance_types(package.id).await?;
         let truncated = versions.len() > MAX_VERSIONS_IN_DETAILS;
+        versions.truncate(MAX_VERSIONS_IN_DETAILS);
+        let targets: Vec<ScanTarget> = versions.iter().map(|v| ScanTarget::NpmVersion(v.id)).collect();
+        let mut scans: HashMap<ScanTarget, ArtifactScan> = self.scans.find_many(&targets).await?.into_iter().map(|scan| (scan.target, scan)).collect();
         Ok(Some(NpmPackageDetails {
             name: name.as_str().to_string(),
             readme_html,
@@ -76,7 +83,6 @@ impl GetNpmPackageDetailsUseCase {
             truncated,
             versions: versions
                 .into_iter()
-                .take(MAX_VERSIONS_IN_DETAILS)
                 .map(|v| NpmVersionDetail {
                     version: v.version.as_str(),
                     published_at: v.published_at,
@@ -85,6 +91,7 @@ impl GetNpmPackageDetailsUseCase {
                     deprecated_message: v.deprecated_message,
                     shasum: v.shasum,
                     provenance_predicate_type: provenance_types.remove(&v.id),
+                    scan: scans.remove(&ScanTarget::NpmVersion(v.id)),
                 })
                 .collect(),
             dist_tags: dist_tags.into_iter().map(|t| NpmDistTagDetail { tag: t.tag, version: t.version.as_str() }).collect(),
@@ -106,6 +113,8 @@ pub struct DockerTagDetail {
     pub created_at: OffsetDateTime,
     /// Config plus layers, as the manifest declares them. `None` for a manifest list or index, or an unreadable body.
     pub size_bytes: Option<i64>,
+    /// `None` if a scan was never asked for.
+    pub scan: Option<ArtifactScan>,
 }
 
 pub struct DockerImageDetails {
@@ -124,11 +133,12 @@ const MAX_SIZED_MANIFEST_BYTES: i64 = 256 * 1024;
 pub struct GetDockerImageDetailsUseCase {
     manifests: Arc<dyn DockerManifestRepositoryPort>,
     download_stats: Arc<dyn DownloadStatsPort>,
+    scans: Arc<dyn ScanQueuePort>,
 }
 
 impl GetDockerImageDetailsUseCase {
-    pub fn new(manifests: Arc<dyn DockerManifestRepositoryPort>, download_stats: Arc<dyn DownloadStatsPort>) -> Self {
-        Self { manifests, download_stats }
+    pub fn new(manifests: Arc<dyn DockerManifestRepositoryPort>, download_stats: Arc<dyn DownloadStatsPort>, scans: Arc<dyn ScanQueuePort>) -> Self {
+        Self { manifests, download_stats, scans }
     }
 
     pub async fn execute(&self, repository_id: Uuid, image_name: &DockerImageName) -> Result<DockerImageDetails, ApplicationError> {
@@ -136,7 +146,7 @@ impl GetDockerImageDetailsUseCase {
         let truncated = summaries.len() > MAX_TAGS_IN_DETAILS;
         summaries.truncate(MAX_TAGS_IN_DETAILS);
         summaries.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut digests: Vec<String> = summaries.iter().map(|(_, digest, _, _)| digest.as_str().to_string()).collect();
+        let mut digests: Vec<String> = summaries.iter().map(|(_, _, digest, _, _)| digest.as_str().to_string()).collect();
         digests.sort();
         digests.dedup();
         let sizes: HashMap<String, Option<i64>> = self
@@ -146,11 +156,13 @@ impl GetDockerImageDetailsUseCase {
             .into_iter()
             .map(|(digest, body)| (digest.as_str().to_string(), declared_size_bytes(&body)))
             .collect();
+        let targets: Vec<ScanTarget> = summaries.iter().map(|(_, manifest_id, ..)| ScanTarget::DockerManifest(*manifest_id)).collect();
+        let scans: HashMap<ScanTarget, ArtifactScan> = self.scans.find_many(&targets).await?.into_iter().map(|scan| (scan.target, scan)).collect();
         let tags = summaries
             .into_iter()
-            .map(|(tag, digest, media_type, created_at)| {
+            .map(|(tag, manifest_id, digest, media_type, created_at)| {
                 let size_bytes = sizes.get(digest.as_str()).copied().flatten();
-                DockerTagDetail { tag, digest: digest.as_str().to_string(), media_type: media_type.as_str().to_string(), created_at, size_bytes }
+                DockerTagDetail { tag, digest: digest.as_str().to_string(), media_type: media_type.as_str().to_string(), created_at, size_bytes, scan: scans.get(&ScanTarget::DockerManifest(manifest_id)).cloned() }
             })
             .collect();
         let downloads_7d = self.download_stats.downloads_last_7_days(repository_id, RepositoryFormat::Docker, image_name.as_str()).await?;
@@ -169,6 +181,7 @@ fn declared_size_bytes(body: &[u8]) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::use_cases::artifact_scan_test_support::FakeScanQueue;
     use crate::use_cases::docker_test_support::FakeDockerManifestRepository;
 
     /// Reports the same weekly figure for everything.
@@ -203,7 +216,7 @@ mod tests {
 
     #[tokio::test]
     async fn returns_none_for_an_unknown_npm_package() {
-        let use_case = GetNpmPackageDetailsUseCase::new(Arc::new(FakePackages::new()), Arc::new(UppercaseRenderer), Arc::new(WeeklyDownloads(42)));
+        let use_case = GetNpmPackageDetailsUseCase::new(Arc::new(FakePackages::new()), Arc::new(UppercaseRenderer), Arc::new(WeeklyDownloads(42)), Arc::new(FakeScanQueue::new()));
         let result = use_case.execute(Uuid::new_v4(), &NpmPackageName::parse("left-pad").unwrap()).await.unwrap();
         assert!(result.is_none());
     }
@@ -263,7 +276,7 @@ mod tests {
             .unwrap();
         packages.set_dist_tag(package.id, "latest", &v2).await.unwrap();
 
-        let use_case = GetNpmPackageDetailsUseCase::new(packages, Arc::new(UppercaseRenderer), Arc::new(WeeklyDownloads(42)));
+        let use_case = GetNpmPackageDetailsUseCase::new(packages, Arc::new(UppercaseRenderer), Arc::new(WeeklyDownloads(42)), Arc::new(FakeScanQueue::new()));
         let details = use_case.execute(repository_id, &name).await.unwrap().unwrap();
 
         assert_eq!(details.name, "left-pad");
@@ -293,7 +306,7 @@ mod tests {
         manifests.insert_manifest(&manifest, &[]).await.unwrap();
         manifests.set_tag(repository_id, &name, "latest", manifest.id).await.unwrap();
 
-        let use_case = GetDockerImageDetailsUseCase::new(manifests, Arc::new(WeeklyDownloads(42)));
+        let use_case = GetDockerImageDetailsUseCase::new(manifests, Arc::new(WeeklyDownloads(42)), Arc::new(FakeScanQueue::new()));
         let details = use_case.execute(repository_id, &name).await.unwrap();
 
         assert_eq!(details.image_name, "my-app");
@@ -338,7 +351,7 @@ mod tests {
                 packages.set_dist_tag(package.id, "latest", &version).await.unwrap();
             }
         }
-        (GetNpmPackageDetailsUseCase::new(packages, Arc::new(UppercaseRenderer), Arc::new(WeeklyDownloads(42))), repository_id, name)
+        (GetNpmPackageDetailsUseCase::new(packages, Arc::new(UppercaseRenderer), Arc::new(WeeklyDownloads(42)), Arc::new(FakeScanQueue::new())), repository_id, name)
     }
 
     #[tokio::test]
@@ -410,7 +423,7 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let use_case = GetNpmPackageDetailsUseCase::new(packages.clone(), Arc::new(UppercaseRenderer), Arc::new(WeeklyDownloads(0)));
+        let use_case = GetNpmPackageDetailsUseCase::new(packages.clone(), Arc::new(UppercaseRenderer), Arc::new(WeeklyDownloads(0)), Arc::new(FakeScanQueue::new()));
 
         let details = use_case.execute(repository_id, &name).await.unwrap().unwrap();
 
@@ -460,7 +473,7 @@ mod tests {
                 .unwrap();
         }
 
-        let use_case = GetNpmPackageDetailsUseCase::new(packages.clone(), Arc::new(UppercaseRenderer), Arc::new(WeeklyDownloads(0)));
+        let use_case = GetNpmPackageDetailsUseCase::new(packages.clone(), Arc::new(UppercaseRenderer), Arc::new(WeeklyDownloads(0)), Arc::new(FakeScanQueue::new()));
         let details = use_case.execute(repository_id, &name).await.unwrap().unwrap();
 
         assert_eq!(details.versions.len(), 20);
@@ -481,7 +494,7 @@ mod tests {
             manifests.set_tag(repository_id, &name, tag, manifest.id).await.unwrap();
         }
 
-        let details = GetDockerImageDetailsUseCase::new(manifests.clone(), Arc::new(WeeklyDownloads(0))).execute(repository_id, &name).await.unwrap();
+        let details = GetDockerImageDetailsUseCase::new(manifests.clone(), Arc::new(WeeklyDownloads(0)), Arc::new(FakeScanQueue::new())).execute(repository_id, &name).await.unwrap();
 
         assert_eq!(details.tags.iter().map(|t| t.size_bytes).collect::<Vec<_>>(), vec![Some(100), Some(200), Some(300)]);
         assert_eq!(manifests.digest_lookups.load(std::sync::atomic::Ordering::Relaxed), 0);
@@ -504,7 +517,7 @@ mod tests {
     async fn an_image_with_300_tags_lists_the_newest_100_and_reads_only_their_manifests() {
         let (manifests, repository_id, name) = image_with_tags(300, |i| format!(r#"{{"config":{{"size":0}},"layers":[{{"size":{i}}}]}}"#).into_bytes()).await;
 
-        let details = GetDockerImageDetailsUseCase::new(manifests.clone(), Arc::new(WeeklyDownloads(0))).execute(repository_id, &name).await.unwrap();
+        let details = GetDockerImageDetailsUseCase::new(manifests.clone(), Arc::new(WeeklyDownloads(0)), Arc::new(FakeScanQueue::new())).execute(repository_id, &name).await.unwrap();
 
         assert!(details.truncated);
         assert_eq!(details.tags.len(), MAX_TAGS_IN_DETAILS);
@@ -519,7 +532,7 @@ mod tests {
         let big = format!(r#"{{"config":{{"size":0}},"layers":[{{"size":5}}],"annotations":{{"pad":"{}"}}}}"#, "x".repeat(300 * 1024)).into_bytes();
         let (manifests, repository_id, name) = image_with_tags(2, |i| if i == 0 { big.clone() } else { br#"{"config":{"size":1},"layers":[{"size":2}]}"#.to_vec() }).await;
 
-        let details = GetDockerImageDetailsUseCase::new(manifests, Arc::new(WeeklyDownloads(0))).execute(repository_id, &name).await.unwrap();
+        let details = GetDockerImageDetailsUseCase::new(manifests, Arc::new(WeeklyDownloads(0)), Arc::new(FakeScanQueue::new())).execute(repository_id, &name).await.unwrap();
 
         assert!(!details.truncated);
         assert_eq!(details.tags.iter().map(|t| (t.tag.as_str(), t.size_bytes)).collect::<Vec<_>>(), vec![("t000", None), ("t001", Some(3))]);
@@ -550,7 +563,7 @@ mod tests {
         manifests.insert_manifest(&manifest, &[]).await.unwrap();
         manifests.set_tag(repository_id, &name, "1.0", manifest.id).await.unwrap();
 
-        let details = GetDockerImageDetailsUseCase::new(manifests, Arc::new(WeeklyDownloads(42))).execute(repository_id, &name).await.unwrap();
+        let details = GetDockerImageDetailsUseCase::new(manifests, Arc::new(WeeklyDownloads(42)), Arc::new(FakeScanQueue::new())).execute(repository_id, &name).await.unwrap();
 
         assert_eq!(details.tags[0].size_bytes, Some(100));
     }

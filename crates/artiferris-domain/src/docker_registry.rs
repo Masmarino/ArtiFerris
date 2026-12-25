@@ -252,6 +252,7 @@ pub trait DockerManifestRepositoryPort: Send + Sync {
         image_name: &DockerImageName,
         tag: &str,
     ) -> Result<Option<DockerManifest>, DomainError>;
+    async fn find_manifest_by_id(&self, id: Uuid) -> Result<Option<DockerManifest>, DomainError>;
     async fn find_manifest_by_digest(
         &self,
         repository_id: Uuid,
@@ -293,7 +294,7 @@ pub trait DockerManifestRepositoryPort: Send + Sync {
     /// Distinct digests tagged anywhere on this image, in one query.
     async fn list_distinct_digests_for_image(&self, repository_id: Uuid, image_name: &DockerImageName) -> Result<Vec<Digest>, DomainError>;
     /// The `limit` most recently updated tags of the image, each joined to its manifest's digest/media type/created_at, in one query.
-    async fn list_tag_manifest_summaries(&self, repository_id: Uuid, image_name: &DockerImageName, limit: i64) -> Result<Vec<(String, Digest, DockerMediaType, OffsetDateTime)>, DomainError>;
+    async fn list_tag_manifest_summaries(&self, repository_id: Uuid, image_name: &DockerImageName, limit: i64) -> Result<Vec<(String, Uuid, Digest, DockerMediaType, OffsetDateTime)>, DomainError>;
     /// The body of each of these manifests of the image, one query. Bodies over `max_bytes` are left out.
     async fn list_tagged_manifest_bodies(&self, repository_id: Uuid, image_name: &DockerImageName, digests: &[String], max_bytes: i64) -> Result<Vec<(Digest, Vec<u8>)>, DomainError>;
     /// Every image's tag/manifest summaries in one repository, in one query.
@@ -355,6 +356,9 @@ pub struct DockerAccessClaims {
     pub issued_at: OffsetDateTime,
     /// The API token this one was exchanged for; `None` for a token the server minted for itself.
     pub api_token_id: Option<Uuid>,
+    /// Minted by the server for its own image scanner: it stands for no user, and only reads the one repository its
+    /// scope names.
+    pub is_scanner: bool,
 }
 
 #[async_trait]
@@ -362,6 +366,8 @@ pub trait DockerTokenIssuerPort: Send + Sync {
     fn issue(&self, user_id: Uuid, organization_id: Uuid, is_super_admin: bool, granted_scope: Option<DockerGrantedScope>) -> Result<String, DomainError>;
     /// Remembers the API token, so revoking it can end this one too.
     fn issue_for_api_token(&self, api_token_id: Uuid, user_id: Uuid, organization_id: Uuid, is_super_admin: bool, granted_scope: Option<DockerGrantedScope>) -> Result<String, DomainError>;
+    /// For the image scanner, which acts for no one: pulls from one repository and nothing else.
+    fn issue_for_scanner(&self, organization_id: Uuid, repository_id: Uuid, name: &str) -> Result<String, DomainError>;
     fn verify(&self, token: &str) -> Result<DockerAccessClaims, DomainError>;
 }
 

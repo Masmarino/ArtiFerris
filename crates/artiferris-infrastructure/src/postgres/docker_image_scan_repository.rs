@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use time::OffsetDateTime;
+use artiferris_domain::artifact_scan::RESULTS_KEPT;
 use artiferris_domain::docker_scan::{DockerImageScanRepositoryPort, DockerImageScanResult, DockerVulnerability};
 use artiferris_domain::error::DomainError;
 use crate::error_ext::InfraErr;
@@ -20,6 +21,7 @@ struct ScanRow {
     id: Uuid,
     docker_manifest_id: Uuid,
     scanned_at: OffsetDateTime,
+    database_updated_at: Option<OffsetDateTime>,
     vulnerabilities: serde_json::Value,
 }
 
@@ -27,7 +29,7 @@ impl ScanRow {
     fn into_domain(self) -> Result<DockerImageScanResult, DomainError> {
         let vulnerabilities: Vec<DockerVulnerability> = serde_json::from_value(self.vulnerabilities)
             .map_err(|e| DomainError::Infrastructure(format!("deserializing docker image scan vulnerabilities: {e}")))?;
-        Ok(DockerImageScanResult { id: self.id, docker_manifest_id: self.docker_manifest_id, scanned_at: self.scanned_at, vulnerabilities })
+        Ok(DockerImageScanResult { id: self.id, docker_manifest_id: self.docker_manifest_id, scanned_at: self.scanned_at, database_updated_at: self.database_updated_at, vulnerabilities })
     }
 }
 
@@ -37,11 +39,21 @@ impl DockerImageScanRepositoryPort for PostgresDockerImageScanRepository {
         let vulnerabilities = serde_json::to_value(&result.vulnerabilities)
             .map_err(|e| DomainError::Infrastructure(format!("serializing docker image scan vulnerabilities: {e}")))?;
         sqlx::query!(
-            "INSERT INTO docker_image_scans (id, docker_manifest_id, scanned_at, vulnerabilities) VALUES ($1, $2, $3, $4)",
+            "INSERT INTO docker_image_scans (id, docker_manifest_id, scanned_at, database_updated_at, vulnerabilities) VALUES ($1, $2, $3, $4, $5)",
             result.id,
             result.docker_manifest_id,
             result.scanned_at,
+            result.database_updated_at,
             vulnerabilities,
+        )
+        .execute(&self.pool)
+        .await
+        .infra_err()?;
+        sqlx::query!(
+            "DELETE FROM docker_image_scans WHERE docker_manifest_id = $1 AND id NOT IN \
+             (SELECT id FROM docker_image_scans WHERE docker_manifest_id = $1 ORDER BY scanned_at DESC, id LIMIT $2)",
+            result.docker_manifest_id,
+            RESULTS_KEPT,
         )
         .execute(&self.pool)
         .await
@@ -52,7 +64,7 @@ impl DockerImageScanRepositoryPort for PostgresDockerImageScanRepository {
     async fn find_latest_for_manifest(&self, docker_manifest_id: Uuid) -> Result<Option<DockerImageScanResult>, DomainError> {
         let row = sqlx::query_as!(
             ScanRow,
-            "SELECT id, docker_manifest_id, scanned_at, vulnerabilities \
+            "SELECT id, docker_manifest_id, scanned_at, database_updated_at, vulnerabilities \
              FROM docker_image_scans WHERE docker_manifest_id = $1 ORDER BY scanned_at DESC LIMIT 1",
             docker_manifest_id,
         )
@@ -60,23 +72,6 @@ impl DockerImageScanRepositoryPort for PostgresDockerImageScanRepository {
         .await
         .infra_err()?;
         row.map(ScanRow::into_domain).transpose()
-    }
-
-    async fn find_latest_for_manifests(&self, docker_manifest_ids: &[Uuid]) -> Result<Vec<DockerImageScanResult>, DomainError> {
-        if docker_manifest_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let rows = sqlx::query_as!(
-            ScanRow,
-            "SELECT DISTINCT ON (docker_manifest_id) id, docker_manifest_id, scanned_at, vulnerabilities \
-             FROM docker_image_scans WHERE docker_manifest_id = ANY($1) \
-             ORDER BY docker_manifest_id, scanned_at DESC",
-            docker_manifest_ids,
-        )
-        .fetch_all(&self.pool)
-        .await
-        .infra_err()?;
-        rows.into_iter().map(ScanRow::into_domain).collect()
     }
 }
 
@@ -115,6 +110,7 @@ mod tests {
             id: Uuid::new_v4(),
             docker_manifest_id,
             scanned_at: OffsetDateTime::now_utc(),
+            database_updated_at: Some(time::macros::datetime!(2026-12-24 06:00 UTC)),
             vulnerabilities: vec![DockerVulnerability {
                 id: "CVE-2022-4450".to_string(),
                 package_name: "libcrypto1.1".to_string(),
@@ -123,6 +119,7 @@ mod tests {
                 severity: "HIGH".to_string(),
                 title: Some("openssl: double free after calling PEM_read_bio_ex".to_string()),
                 primary_url: Some("https://avd.aquasec.com/nvd/cve-2022-4450".to_string()),
+                discovered_at: None,
             }],
         }
     }
@@ -167,29 +164,19 @@ mod tests {
         assert!(found.vulnerabilities.is_empty());
     }
 
-    #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
-    async fn find_latest_for_manifests_batches_across_several_manifests_and_skips_unscanned_ones(pool: PgPool) {
+    #[sqlx::test]
+    async fn only_the_last_results_of_a_manifest_are_kept(pool: PgPool) {
+        let (manifest, other) = (seed_manifest(&pool).await, seed_manifest(&pool).await);
         let repo = PostgresDockerImageScanRepository::new(pool.clone());
-        let scanned = seed_manifest(&pool).await;
-        let never_scanned = seed_manifest(&pool).await;
-        let first = sample_result(scanned);
-        repo.save(&first).await.unwrap();
-        let mut second = sample_result(scanned);
-        second.id = Uuid::new_v4();
-        second.vulnerabilities = vec![];
-        repo.save(&second).await.unwrap();
+        repo.save(&sample_result(other)).await.unwrap();
+        let start = time::macros::datetime!(2026-12-01 00:00 UTC);
+        for day in 0..RESULTS_KEPT + 3 {
+            repo.save(&DockerImageScanResult { id: Uuid::new_v4(), scanned_at: start + time::Duration::days(day), ..sample_result(manifest) }).await.unwrap();
+        }
 
-        let mut found = repo.find_latest_for_manifests(&[scanned, never_scanned]).await.unwrap();
+        let kept: Vec<(Uuid, i64)> = sqlx::query_as("SELECT docker_manifest_id, count(*) FROM docker_image_scans GROUP BY 1").fetch_all(&pool).await.unwrap();
 
-        assert_eq!(found.len(), 1, "the never-scanned manifest must simply be absent, not a zero-value entry");
-        let found = found.remove(0);
-        assert_eq!(found.id, second.id, "must be the most recent scan, not the first one saved");
-        assert!(found.vulnerabilities.is_empty());
-    }
-
-    #[sqlx::test(migrations = "../artiferris-infrastructure/migrations")]
-    async fn find_latest_for_manifests_is_empty_for_an_empty_input(pool: PgPool) {
-        let repo = PostgresDockerImageScanRepository::new(pool);
-        assert!(repo.find_latest_for_manifests(&[]).await.unwrap().is_empty());
+        assert_eq!(kept.into_iter().collect::<std::collections::HashMap<_, _>>(), [(manifest, RESULTS_KEPT), (other, 1)].into());
+        assert_eq!(repo.find_latest_for_manifest(manifest).await.unwrap().unwrap().scanned_at, start + time::Duration::days(RESULTS_KEPT + 2));
     }
 }

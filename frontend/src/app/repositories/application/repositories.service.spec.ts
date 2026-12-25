@@ -3,6 +3,7 @@ import { SessionToken } from '../../auth/application/session-token'
 import { of, throwError } from 'rxjs'
 import { RepositoriesService } from './repositories.service'
 import { REPOSITORY_PORT, RepositoryPort } from './repository.port'
+import { SCANNED } from '../domain/scan.fixtures'
 
 describe('RepositoriesService', () => {
   function setup(port: Partial<RepositoryPort>) {
@@ -141,7 +142,9 @@ describe('RepositoriesService', () => {
   })
 
   it('delegates scanDockerImage() to the port', () => {
-    const scanDockerImage = vi.fn().mockReturnValue(of({ scanned_at: '', vulnerabilities: [] }))
+    const scanDockerImage = vi
+      .fn()
+      .mockReturnValue(of({ ...SCANNED, scanned_at: '', vulnerabilities: [] }))
     setup({ scanDockerImage }).scanDockerImage('repo-1', 'my-image', 'latest')
 
     expect(scanDockerImage).toHaveBeenCalledWith('repo-1', 'my-image', 'latest')

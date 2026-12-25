@@ -13,12 +13,18 @@ import { Tab, Tabs } from '@masmarino/gabarit/tabs'
 import { RepositoriesService } from '../../repositories/application/repositories.service'
 import {
   DockerImageDetails,
+  DockerImageScanResult,
   NpmAdvisory,
   NpmDependencyAuditResult,
   NpmPackageDetails,
   NpmVersionDetail,
   RepositoryFormat,
+  ScanReport,
 } from '../../repositories/domain/repository.entity'
+import { scanResult } from '../../repositories/domain/scan'
+import { NewFindingBadge } from '../../repositories/scan-status/new-finding-badge'
+import { ScanNotice } from '../../repositories/scan-status/scan-notice'
+import { ScanStatusBadge } from '../../repositories/scan-status/scan-status'
 import { PublicLayout } from '../public-layout/public-layout'
 import { PageTitleService } from '../../shell/page-title.service'
 import { publicRepositoryBasePath, resolvePublicRepository } from '../public-repository-route'
@@ -53,10 +59,13 @@ const PAGE_SIZE = 20
     LocalizedDatePipe,
     FormatBytesPipe,
     FormsModule,
+    NewFindingBadge,
     PublicLayout,
     ProvenanceBadge,
     ReadmeView,
     RouterLink,
+    ScanNotice,
+    ScanStatusBadge,
     Select,
     SeverityClassPipe,
     Spinner,
@@ -191,9 +200,10 @@ export class PublicPackagePage {
       this.repositoriesService.getDependencyAudit(params.id, params.name, params.version),
   })
   readonly depAuditLoading = this.depAuditResource.isLoading
-  readonly depAuditResult = computed<NpmDependencyAuditResult | null>(() =>
+  readonly depAuditReport = computed<ScanReport<NpmDependencyAuditResult> | null>(() =>
     this.depAuditResource.hasValue() ? this.depAuditResource.value() : null,
   )
+  readonly depAuditResult = computed(() => scanResult(this.depAuditReport()))
   readonly depAuditFailed = computed(() => this.depAuditResource.error() !== undefined)
   readonly depAuditNotice = computed(() => overloadMessage(this.depAuditResource.error()))
   readonly depAuditSeverityFilter = signal<string[]>([])
@@ -227,9 +237,10 @@ export class PublicPackagePage {
       this.repositoriesService.getDockerImageScan(params.id, params.name, params.tag),
   })
   readonly imageScanLoading = this.imageScanResource.isLoading
-  readonly imageScanResult = computed(() =>
+  readonly imageScanReport = computed<ScanReport<DockerImageScanResult> | null>(() =>
     this.imageScanResource.hasValue() ? this.imageScanResource.value() : null,
   )
+  readonly imageScanResult = computed(() => scanResult(this.imageScanReport()))
   readonly imageScanFailed = computed(() => this.imageScanResource.error() !== undefined)
   readonly imageScanSeverityFilter = signal<string[]>([])
   readonly imageScanPage = signal(1)

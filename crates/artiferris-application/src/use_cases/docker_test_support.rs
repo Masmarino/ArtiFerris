@@ -4,12 +4,13 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use artiferris_domain::audit::{AdminAuditEvent, AuditPage, AuditQueryFilter, DockerRegistryEvent, EventPublisherPort, NpmPackageEvent, SecurityEvent};
+use artiferris_domain::artifact_scan::{ScanError, ScanFailure};
 use artiferris_domain::docker_registry::{
     BlobSweepReport, ByteStream, Digest, DockerAccessClaims, DockerBlobStorePort, DockerGrantedScope, DockerImageName, DockerManifest, DockerManifestRepositoryPort, DockerMediaType, DockerTokenIssuerPort,
     DockerUploadSession, DockerUploadSessionPort,
 };
 use artiferris_domain::docker_remote::{RemoteBlob, RemoteDockerRegistryPort};
-use artiferris_domain::docker_scan::{DockerImageScanRepositoryPort, DockerImageScanResult, DockerImageScannerPort, DockerVulnerability};
+use artiferris_domain::docker_scan::{DockerImageScanRepositoryPort, DockerImageScanResult, DockerImageScannerPort, DockerScanReport, DockerVulnerability};
 use artiferris_domain::error::{DomainError, EventStoreError};
 use artiferris_domain::package_repository::{PackageRepositoryQueryPort, PackageRepositorySummary};
 use uuid::Uuid;
@@ -305,6 +306,9 @@ impl DockerManifestRepositoryPort for FakeDockerManifestRepository {
         let Some(manifest_id) = tags.get(&(repository_id, image_name.as_str().to_string(), tag.to_string())) else { return Ok(None) };
         Ok(self.manifests.lock().unwrap().get(manifest_id).cloned())
     }
+    async fn find_manifest_by_id(&self, id: Uuid) -> Result<Option<DockerManifest>, DomainError> {
+        Ok(self.manifests.lock().unwrap().get(&id).cloned())
+    }
     async fn find_manifest_by_digest(&self, repository_id: Uuid, image_name: &DockerImageName, digest: &Digest) -> Result<Option<DockerManifest>, DomainError> {
         self.digest_lookups.fetch_add(1, Ordering::Relaxed);
         Ok(self.manifests.lock().unwrap().values().find(|m| m.package_repository_id == repository_id && &m.image_name == image_name && &m.digest == digest).cloned())
@@ -456,7 +460,7 @@ impl DockerManifestRepositoryPort for FakeDockerManifestRepository {
         digests.dedup();
         Ok(digests)
     }
-    async fn list_tag_manifest_summaries(&self, repository_id: Uuid, image_name: &DockerImageName, limit: i64) -> Result<Vec<(String, Digest, DockerMediaType, time::OffsetDateTime)>, DomainError> {
+    async fn list_tag_manifest_summaries(&self, repository_id: Uuid, image_name: &DockerImageName, limit: i64) -> Result<Vec<(String, Uuid, Digest, DockerMediaType, time::OffsetDateTime)>, DomainError> {
         let tag_updates = self.tag_updates.lock().unwrap();
         let tags = self.tags.lock().unwrap();
         let manifests = self.manifests.lock().unwrap();
@@ -467,7 +471,7 @@ impl DockerManifestRepositoryPort for FakeDockerManifestRepository {
                 continue;
             }
             if let Some(manifest) = tags.get(&(*rid, name.clone(), tag.clone())).and_then(|id| manifests.get(id)) {
-                summaries.push((tag.clone(), manifest.digest.clone(), manifest.media_type.clone(), manifest.created_at));
+                summaries.push((tag.clone(), manifest.id, manifest.digest.clone(), manifest.media_type.clone(), manifest.created_at));
             }
         }
         summaries.truncate(limit.max(0) as usize);
@@ -599,11 +603,13 @@ impl PackageRepositoryQueryPort for FakeRepositories {
 
 pub struct FakeDockerTokenIssuer {
     pub issued: Mutex<Vec<(Uuid, Option<DockerGrantedScope>)>>,
+    /// Organization, repository and scope name of each scanner token.
+    pub issued_for_scanner: Mutex<Vec<(Uuid, Uuid, String)>>,
 }
 
 impl FakeDockerTokenIssuer {
     pub fn new() -> Self {
-        Self { issued: Mutex::new(Vec::new()) }
+        Self { issued: Mutex::new(Vec::new()), issued_for_scanner: Mutex::new(Vec::new()) }
     }
 }
 
@@ -616,6 +622,10 @@ impl DockerTokenIssuerPort for FakeDockerTokenIssuer {
     fn issue_for_api_token(&self, _api_token_id: Uuid, user_id: Uuid, organization_id: Uuid, is_super_admin: bool, granted_scope: Option<DockerGrantedScope>) -> Result<String, DomainError> {
         self.issue(user_id, organization_id, is_super_admin, granted_scope)
     }
+    fn issue_for_scanner(&self, organization_id: Uuid, repository_id: Uuid, name: &str) -> Result<String, DomainError> {
+        self.issued_for_scanner.lock().unwrap().push((organization_id, repository_id, name.to_string()));
+        Ok("fake-registry-token".to_string())
+    }
     fn verify(&self, _token: &str) -> Result<DockerAccessClaims, DomainError> {
         unreachable!("not exercised by ScanDockerImageUseCase's tests")
     }
@@ -627,11 +637,13 @@ pub struct FakeDockerImageScanner {
     pub last_call: Mutex<Option<(String, String, String, Option<String>, String)>>,
     /// When set, a scan waits for a permit before it starts, like a scan queued behind the concurrency limit.
     pub slot_gate: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
+    /// When set, every scan fails this way.
+    pub failure: Mutex<Option<ScanFailure>>,
 }
 
 impl FakeDockerImageScanner {
     pub fn new(vulnerabilities: Vec<DockerVulnerability>) -> Self {
-        Self { vulnerabilities, last_call: Mutex::new(None), slot_gate: Mutex::new(None) }
+        Self { vulnerabilities, last_call: Mutex::new(None), slot_gate: Mutex::new(None), failure: Mutex::new(None) }
     }
 }
 
@@ -644,7 +656,7 @@ impl DockerImageScannerPort for FakeDockerImageScanner {
         reference: &str,
         platform: Option<&str>,
         mint_registry_token: &(dyn Fn() -> Result<String, DomainError> + Send + Sync),
-    ) -> Result<Vec<DockerVulnerability>, DomainError> {
+    ) -> Result<DockerScanReport, ScanError> {
         let gate = self.slot_gate.lock().unwrap().clone();
         if let Some(gate) = gate {
             let _ = gate.acquire().await;
@@ -652,7 +664,10 @@ impl DockerImageScannerPort for FakeDockerImageScanner {
         let registry_token = mint_registry_token()?;
         *self.last_call.lock().unwrap() =
             Some((repository_name.to_string(), image_name.to_string(), reference.to_string(), platform.map(str::to_string), registry_token));
-        Ok(self.vulnerabilities.clone())
+        if let Some(failure) = *self.failure.lock().unwrap() {
+            return Err(ScanError::new(failure, "asked to fail"));
+        }
+        Ok(DockerScanReport { vulnerabilities: self.vulnerabilities.clone(), database_updated_at: None })
     }
 }
 
@@ -675,13 +690,6 @@ impl DockerImageScanRepositoryPort for FakeDockerImageScanResults {
     }
     async fn find_latest_for_manifest(&self, docker_manifest_id: Uuid) -> Result<Option<DockerImageScanResult>, DomainError> {
         Ok(self.saved.lock().unwrap().iter().filter(|r| r.docker_manifest_id == docker_manifest_id).max_by_key(|r| r.scanned_at).cloned())
-    }
-    async fn find_latest_for_manifests(&self, docker_manifest_ids: &[Uuid]) -> Result<Vec<DockerImageScanResult>, DomainError> {
-        let saved = self.saved.lock().unwrap();
-        Ok(docker_manifest_ids
-            .iter()
-            .filter_map(|id| saved.iter().filter(|r| r.docker_manifest_id == *id).max_by_key(|r| r.scanned_at).cloned())
-            .collect())
     }
 }
 

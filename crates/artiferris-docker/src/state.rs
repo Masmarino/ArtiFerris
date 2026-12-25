@@ -8,7 +8,7 @@ use artiferris_application::use_cases::docker_blob_get::GetBlobUseCase;
 use artiferris_application::use_cases::docker_list::{ListCatalogUseCase, ListDockerRegistryCatalogUseCase, ListTagsUseCase};
 use artiferris_application::use_cases::docker_manifest_cache::CacheProxiedManifestUseCase;
 use artiferris_application::use_cases::docker_manifest_delete::DeleteManifestUseCase;
-use artiferris_application::use_cases::docker_scan::ScanDockerImageUseCase;
+use artiferris_application::use_cases::artifact_scan::RequestArtifactScanUseCase;
 use artiferris_application::use_cases::docker_manifest_get::GetManifestUseCase;
 use artiferris_application::use_cases::docker_manifest_put::PutManifestUseCase;
 use artiferris_application::use_cases::docker_upload::{CompleteBlobUploadUseCase, MonolithicBlobUploadUseCase, PatchBlobUploadUseCase, StartBlobUploadUseCase};
@@ -61,7 +61,7 @@ pub struct DockerState {
     pub list_tags: Arc<ListTagsUseCase>,
     pub list_catalog: Arc<ListCatalogUseCase>,
     pub list_registry_catalog: Arc<ListDockerRegistryCatalogUseCase>,
-    pub scan_docker_image: Arc<ScanDockerImageUseCase>,
+    pub request_scan: Arc<RequestArtifactScanUseCase>,
     /// Resolves `/u/{username}/{repo}` to a personal project — shared with `artiferris-npm`.
     pub resolve_personal_repository: Arc<ResolvePersonalRepositoryUseCase>,
 }

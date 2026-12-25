@@ -10,6 +10,7 @@ use artiferris_application::use_cases::docker_manifest_delete::{DeleteDockerImag
 use artiferris_application::use_cases::docker_scan::{GetDockerImageScanResultUseCase, ScanDockerImageUseCase};
 use artiferris_application::use_cases::list_repository_packages::ListRepositoryPackagesUseCase;
 use artiferris_application::use_cases::npm_audit::AuditNpmPackageUseCase;
+use artiferris_application::use_cases::artifact_scan::{RequestArtifactScanUseCase, RunArtifactScansUseCase, ScanWakeup, ScheduleRescansUseCase};
 use artiferris_application::use_cases::npm_dependency_scan::{GetDependencyAuditResultUseCase, ScanDependencyTreeUseCase};
 use artiferris_application::use_cases::npm_unpublish::UnpublishNpmPackageUseCase;
 use artiferris_application::use_cases::organization::CreateOrganizationUseCase;
@@ -56,6 +57,7 @@ use artiferris_infrastructure::branding_defaults;
 use artiferris_infrastructure::filesystem_storage::FilesystemStorageBackend;
 use artiferris_infrastructure::jwt_mfa_pending_token_issuer::JwtMfaPendingTokenIssuer;
 use artiferris_infrastructure::jwt_token_issuer::JwtTokenIssuer;
+use artiferris_infrastructure::postgres::artifact_scan_repository::PostgresScanQueue;
 use artiferris_infrastructure::postgres::api_token_repository::PostgresApiTokenRepository;
 use artiferris_infrastructure::postgres::backup_code_repository::PostgresBackupCodeRepository;
 use artiferris_infrastructure::postgres::configuration_import::PostgresConfigurationImport;
@@ -177,11 +179,13 @@ pub struct AppState {
     pub get_docker_image_details: Arc<GetDockerImageDetailsUseCase>,
     pub unpublish_npm_package: Arc<UnpublishNpmPackageUseCase>,
     pub audit_npm_package: Arc<AuditNpmPackageUseCase>,
-    pub scan_dependency_tree: Arc<ScanDependencyTreeUseCase>,
+    /// Queues a scan; `run_scans` runs it, on this instance or another one.
+    pub request_scan: Arc<RequestArtifactScanUseCase>,
+    pub schedule_rescans: Arc<ScheduleRescansUseCase>,
+    pub run_scans: Arc<RunArtifactScansUseCase>,
     pub get_dependency_audit: Arc<GetDependencyAuditResultUseCase>,
     pub delete_docker_manifest: Arc<DeleteManifestUseCase>,
     pub delete_docker_image: Arc<DeleteDockerImageUseCase>,
-    pub scan_docker_image: Arc<ScanDockerImageUseCase>,
     pub get_docker_image_scan: Arc<GetDockerImageScanResultUseCase>,
     pub token_issuer: Arc<JwtTokenIssuer>,
     pub login_throttle: LoginThrottle,
@@ -392,7 +396,9 @@ impl AppState {
         let public_catalog: Arc<dyn artiferris_domain::public_catalog::PublicCatalogPort> = Arc::new(CachedPublicCatalog::new(Arc::new(PostgresPublicCatalog::new(pool.clone()))));
         let download_stats: Arc<dyn artiferris_domain::download_stats::DownloadStatsPort> = Arc::new(PostgresDownloadStats::new(pool.clone()));
         let download_counter_buffer = Arc::new(DownloadCounterBuffer::new());
-        let flush_downloads = Arc::new(FlushDownloadCountersUseCase::new(download_counter_buffer.clone(), download_stats.clone()));
+        let scan_queue: Arc<dyn artiferris_domain::artifact_scan::ScanQueuePort> = Arc::new(PostgresScanQueue::new(pool.clone()));
+        let scan_wakeup = Arc::new(ScanWakeup::default());
+        let flush_downloads = Arc::new(FlushDownloadCountersUseCase::new(download_counter_buffer.clone(), download_stats.clone(), scan_queue.clone()));
         let prune_download_stats = Arc::new(PruneDownloadStatsUseCase::new(download_stats.clone()));
         let prune_audit_events = Arc::new(PruneAuditEventsUseCase::new(event_publisher.clone(), config.audit_retention_days));
         let seo_pages = Arc::new(artiferris_application::use_cases::seo::SeoPageUseCase::new(public_catalog.clone(), config.public_url.clone()));
@@ -502,29 +508,23 @@ impl AppState {
             admin_revoke_api_token: Arc::new(AdminRevokeApiTokenUseCase::new(api_tokens.clone())),
             list_repository_packages: Arc::new(ListRepositoryPackagesUseCase::new(
                 npm_packages.clone(),
-                dependency_audits.clone(),
                 docker_manifests.clone(),
-                docker_image_scans.clone(),
+                scan_queue.clone(),
             )),
-            get_npm_package_details: Arc::new(GetNpmPackageDetailsUseCase::new(npm_packages.clone(), Arc::new(artiferris_infrastructure::readme_renderer::PulldownAmmoniaReadmeRenderer::new()), download_stats.clone())),
-            get_docker_image_details: Arc::new(GetDockerImageDetailsUseCase::new(docker_manifests.clone(), download_stats.clone())),
+            get_npm_package_details: Arc::new(GetNpmPackageDetailsUseCase::new(npm_packages.clone(), Arc::new(artiferris_infrastructure::readme_renderer::PulldownAmmoniaReadmeRenderer::new()), download_stats.clone(), scan_queue.clone())),
+            get_docker_image_details: Arc::new(GetDockerImageDetailsUseCase::new(docker_manifests.clone(), download_stats.clone(), scan_queue.clone())),
             unpublish_npm_package: unpublish_npm_package.clone(),
             audit_npm_package: Arc::new(AuditNpmPackageUseCase::new(npm_packages.clone(), npm_audit.clone())),
-            scan_dependency_tree: Arc::new(ScanDependencyTreeUseCase::new(
-                npm_packages.clone(),
-                public_registry,
-                npm_audit.clone(),
-                dependency_audits.clone(),
+            get_dependency_audit: Arc::new(GetDependencyAuditResultUseCase::new(npm_packages.clone(), dependency_audits.clone(), scan_queue.clone())),
+            request_scan: Arc::new(RequestArtifactScanUseCase::new(npm_packages.clone(), docker_manifests.clone(), scan_queue.clone(), scan_wakeup.clone())),
+            schedule_rescans: Arc::new(ScheduleRescansUseCase::new(scan_queue.clone(), system_settings.clone(), scan_wakeup.clone())),
+            run_scans: Arc::new(RunArtifactScansUseCase::new(
+                scan_queue.clone(),
+                Arc::new(ScanDependencyTreeUseCase::new(npm_packages.clone(), public_registry, npm_audit.clone(), dependency_audits.clone())),
+                Arc::new(ScanDockerImageUseCase::new(docker_manifests.clone(), repository_store.clone(), docker_token_issuer, docker_scanner, docker_image_scans.clone())),
+                scan_wakeup,
             )),
-            get_dependency_audit: Arc::new(GetDependencyAuditResultUseCase::new(npm_packages.clone(), dependency_audits)),
-            scan_docker_image: Arc::new(ScanDockerImageUseCase::new(
-                docker_manifests.clone(),
-                repository_store.clone(),
-                docker_token_issuer,
-                docker_scanner,
-                docker_image_scans.clone(),
-            )),
-            get_docker_image_scan: Arc::new(GetDockerImageScanResultUseCase::new(docker_manifests.clone(), docker_image_scans)),
+            get_docker_image_scan: Arc::new(GetDockerImageScanResultUseCase::new(docker_manifests.clone(), docker_image_scans.clone(), scan_queue.clone())),
             delete_docker_manifest: delete_docker_manifest.clone(),
             delete_docker_image,
             token_issuer,

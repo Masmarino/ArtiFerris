@@ -21,6 +21,37 @@ curl -H "Authorization: Bearer <votre-jeton>" https://artiferris.example/api/rep
 Lire (`GET`) demande `read`, tout le reste demande `write`. `GET /api/me` accepte tout jeton qui a des portées, et dit à qui
 il appartient.
 
+## Suivre une analyse de vulnérabilités
+
+`POST …/versions/{version}/dependency-audit` (npm) et `POST …/tags/{tag}/scan` (Docker) mettent l'analyse en file et répondent
+`202`. Le `GET` de la même adresse donne ensuite son état :
+
+```json
+{
+  "status": "scanning",
+  "requested_at": "2026-12-25T10:00:00.000000Z",
+  "started_at": "2026-12-25T10:00:02.000000Z",
+  "finished_at": null,
+  "failure_reason": null
+}
+```
+
+| `status` | Sens |
+| --- | --- |
+| `not_scanned` | Aucune analyse n'a été demandée. |
+| `pending` | L'analyse attend son tour. |
+| `scanning` | L'analyse est en cours depuis `started_at`. |
+| `scanned` | La dernière analyse a réussi. |
+| `failed` | Elle a échoué ; `failure_reason` dit pourquoi. |
+
+Le dernier résultat réussi accompagne l'état : `scanned_at`, puis `findings` (npm) ou `vulnerabilities` et
+`database_updated_at` (Docker). **Sans résultat, ces champs sont absents** : ne lisez jamais leur absence comme « aucune
+vulnérabilité ». Avec un autre état que `scanned`, le résultat est celui d'une analyse précédente. `discovered_at` date une
+vulnérabilité apparue après la première analyse.
+
+`failure_reason` vaut `unsupported`, `timed_out`, `database_unavailable`, `registry_unavailable`, `interrupted`,
+`artifact_unavailable` ou `scanner_error`. Redemander une analyse moins de 30 secondes après la précédente répond `429`.
+
 ## Ce qu'un jeton ne peut jamais faire
 
 Ces actions demandent une session, quelles que soient les portées :

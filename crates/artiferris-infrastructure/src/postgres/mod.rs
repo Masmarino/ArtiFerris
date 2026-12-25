@@ -1,5 +1,6 @@
 
 pub mod api_token_repository;
+pub mod artifact_scan_repository;
 pub mod audit_backfill;
 pub mod backup_code_repository;
 pub mod branding_repository;

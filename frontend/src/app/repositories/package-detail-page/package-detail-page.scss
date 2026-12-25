@@ -54,6 +54,11 @@
   color: var(--text-secondary);
 }
 
+// The card clips what overflows, which hid the last columns on a narrow window.
+.package-detail__table-scroll {
+  overflow-x: auto;
+}
+
 .package-detail__table {
   width: 100%;
   border-collapse: collapse;

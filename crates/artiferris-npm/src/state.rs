@@ -3,7 +3,7 @@ use std::sync::Arc;
 use artiferris_application::request_guard::RequestGuard;
 use artiferris_application::use_cases::api_token::{CreateApiTokenUseCase, ListApiTokensUseCase, RevokeApiTokenUseCase};
 use artiferris_application::use_cases::npm_audit::BulkAuditNpmPackagesUseCase;
-use artiferris_application::use_cases::npm_dependency_scan::ScanDependencyTreeUseCase;
+use artiferris_application::use_cases::artifact_scan::RequestArtifactScanUseCase;
 use artiferris_application::use_cases::npm_deprecate::DeprecateNpmVersionUseCase;
 use artiferris_application::use_cases::npm_dist_tags::{DeleteDistTagUseCase, ListDistTagsUseCase, SetDistTagUseCase};
 use artiferris_application::use_cases::npm_download::DownloadNpmTarballUseCase;
@@ -43,7 +43,7 @@ pub struct NpmState {
     pub list_dist_tags: Arc<ListDistTagsUseCase>,
     pub search: Arc<SearchNpmPackagesUseCase>,
     pub bulk_audit: Arc<BulkAuditNpmPackagesUseCase>,
-    pub scan_dependency_tree: Arc<ScanDependencyTreeUseCase>,
+    pub request_scan: Arc<RequestArtifactScanUseCase>,
     pub create_api_token: Arc<CreateApiTokenUseCase>,
     pub list_api_tokens: Arc<ListApiTokensUseCase>,
     pub revoke_api_token: Arc<RevokeApiTokenUseCase>,

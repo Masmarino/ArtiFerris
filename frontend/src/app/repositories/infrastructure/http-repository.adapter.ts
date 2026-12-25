@@ -12,6 +12,7 @@ import {
   RepositoryPackages,
   RepositorySummary,
   RepositoryType,
+  ScanReport,
 } from '../domain/repository.entity'
 import { RepositoryPort } from '../application/repository.port'
 import { apiPath } from '../../shared/api-path'
@@ -118,8 +119,8 @@ export class HttpRepositoryAdapter implements RepositoryPort {
     id: string,
     name: string,
     version: string,
-  ): Observable<NpmDependencyAuditResult | null> {
-    return this.http.get<NpmDependencyAuditResult | null>(
+  ): Observable<ScanReport<NpmDependencyAuditResult>> {
+    return this.http.get<ScanReport<NpmDependencyAuditResult>>(
       apiPath`/api/repositories/${id}/packages/npm/${name}/versions/${version}/dependency-audit`,
     )
   }
@@ -128,8 +129,8 @@ export class HttpRepositoryAdapter implements RepositoryPort {
     id: string,
     name: string,
     version: string,
-  ): Observable<NpmDependencyAuditResult> {
-    return this.http.post<NpmDependencyAuditResult>(
+  ): Observable<ScanReport<NpmDependencyAuditResult>> {
+    return this.http.post<ScanReport<NpmDependencyAuditResult>>(
       apiPath`/api/repositories/${id}/packages/npm/${name}/versions/${version}/dependency-audit`,
       {},
     )
@@ -155,14 +156,18 @@ export class HttpRepositoryAdapter implements RepositoryPort {
     id: string,
     imageName: string,
     tag: string,
-  ): Observable<DockerImageScanResult | null> {
-    return this.http.get<DockerImageScanResult | null>(
+  ): Observable<ScanReport<DockerImageScanResult>> {
+    return this.http.get<ScanReport<DockerImageScanResult>>(
       apiPath`/api/repositories/${id}/packages/docker/${imageName}/tags/${tag}/scan`,
     )
   }
 
-  scanDockerImage(id: string, imageName: string, tag: string): Observable<DockerImageScanResult> {
-    return this.http.post<DockerImageScanResult>(
+  scanDockerImage(
+    id: string,
+    imageName: string,
+    tag: string,
+  ): Observable<ScanReport<DockerImageScanResult>> {
+    return this.http.post<ScanReport<DockerImageScanResult>>(
       apiPath`/api/repositories/${id}/packages/docker/${imageName}/tags/${tag}/scan`,
       {},
     )

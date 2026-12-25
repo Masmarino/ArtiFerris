@@ -44,6 +44,7 @@ function render(options: RenderOptions = {}) {
       max_login_attempts: 10,
       login_attempt_window_seconds: 300,
       session_ttl_hours: 12,
+      rescan_interval_hours: 24,
       registration_enabled: true,
       seo_indexing_enabled: options.seoIndexingEnabled ?? false,
       seo_indexing_blocked: options.seoIndexingBlocked ?? false,
@@ -74,6 +75,7 @@ describe('SystemSettingsAdmin', () => {
       max_login_attempts: 5,
       login_attempt_window_seconds: 300,
       session_ttl_hours: 12,
+      rescan_interval_hours: 24,
       registration_enabled: true,
       seo_indexing_enabled: false,
       seo_indexing_blocked: false,
@@ -100,6 +102,7 @@ describe('SystemSettingsAdmin', () => {
       max_login_attempts: 10,
       login_attempt_window_seconds: 300,
       session_ttl_hours: 12,
+      rescan_interval_hours: 24,
       registration_enabled: false,
       seo_indexing_enabled: false,
       seo_indexing_blocked: false,
@@ -268,6 +271,45 @@ describe('SystemSettingsAdmin', () => {
     })
   })
 
+  describe('rescan interval', () => {
+    const publicOrg = { isSuperAdmin: true, ownOrganizationId: PUBLIC_ORGANIZATION_ID }
+    const label = 'Intervalle de réanalyse (heures)'
+
+    it('is offered to a super-admin on the public organization only', () => {
+      expect(render(publicOrg).fixture.nativeElement.textContent).toContain(label)
+      TestBed.resetTestingModule()
+      expect(
+        render({ ...publicOrg, isSuperAdmin: false }).fixture.nativeElement.textContent,
+      ).not.toContain(label)
+      TestBed.resetTestingModule()
+      expect(
+        render({ isSuperAdmin: true, organizationId: 'org-acme' }).fixture.nativeElement
+          .textContent,
+      ).not.toContain(label)
+    })
+
+    it('can be set to 0, which turns the rescans off', () => {
+      const { fixture, httpMock } = render(publicOrg)
+      fixture.componentInstance.setValue('rescanIntervalHours', '0')
+
+      fixture.componentInstance.save()
+
+      const req = httpMock.expectOne((r) => r.url === '/api/admin/settings')
+      expect(req.request.body.rescan_interval_hours).toBe(0)
+      req.flush(null)
+    })
+
+    it('is refused past 720 hours', () => {
+      const { fixture, httpMock } = render(publicOrg)
+      fixture.componentInstance.setValue('rescanIntervalHours', '721')
+
+      fixture.componentInstance.save()
+
+      httpMock.expectNone('/api/admin/settings')
+      expect(fixture.componentInstance.hasErrors()).toBe(true)
+    })
+  })
+
   it('rejects an out-of-range value without sending a request', () => {
     const { fixture, httpMock } = render()
     fixture.componentInstance.setValue('maxLoginAttempts', '0')
@@ -325,6 +367,7 @@ describe('SystemSettingsAdmin', () => {
       max_login_attempts: attempts,
       login_attempt_window_seconds: 300,
       session_ttl_hours: 12,
+      rescan_interval_hours: 24,
       registration_enabled: true,
       seo_indexing_enabled: false,
       seo_indexing_blocked: false,

@@ -1,16 +1,16 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 use time::OffsetDateTime;
-use tokio::sync::Semaphore;
-use artiferris_domain::error::DomainError;
+use artiferris_domain::artifact_scan::{ScanError, ScanFailure, ScanQueuePort, ScanTarget};
 use artiferris_domain::npm_audit::{parse_advisories, DependencyAuditFinding, DependencyAuditRepositoryPort, DependencyAuditResult, NpmAuditPort};
 use artiferris_domain::npm_package::{NpmPackageName, NpmPackageRepositoryPort, NpmVersion};
 use artiferris_domain::npm_remote::RemoteNpmRegistryPort;
 use uuid::Uuid;
 
 use crate::error::ApplicationError;
+use crate::use_cases::artifact_scan::ScanReport;
 
 const PUBLIC_REGISTRY_BASE_URL: &str = "https://registry.npmjs.org";
 
@@ -18,9 +18,6 @@ const MAX_DEPTH: usize = 10;
 
 /// Once hit, the walk stops and the result is marked `truncated`, not silently partial.
 const MAX_PACKAGES: usize = 500;
-
-/// Scans that run at once: each holds packuments in memory, over a dependency list the publisher chooses.
-const MAX_CONCURRENT_SCANS: usize = 2;
 
 /// Limits of one scan. The publisher chooses the dependency names, so every one of them is bounded.
 #[derive(Clone, Copy, Debug)]
@@ -31,23 +28,11 @@ pub struct ScanLimits {
     pub max_dependencies_per_manifest: usize,
     /// Wall-clock time for the walk. Past it the scan audits what it has and is marked truncated.
     pub deadline: Duration,
-    /// How long a manual rescan waits for a scan slot before it gives up.
-    pub slot_wait: Duration,
-    /// Minimum time between two manual rescans by the same user in the same repository.
-    pub manual_interval: Duration,
-    pub concurrent_scans: usize,
 }
 
 impl Default for ScanLimits {
     fn default() -> Self {
-        Self {
-            max_requests: 500,
-            max_dependencies_per_manifest: 1000,
-            deadline: Duration::from_secs(120),
-            slot_wait: Duration::from_secs(10),
-            manual_interval: Duration::from_secs(30),
-            concurrent_scans: MAX_CONCURRENT_SCANS,
-        }
+        Self { max_requests: 500, max_dependencies_per_manifest: 1000, deadline: Duration::from_secs(120) }
     }
 }
 
@@ -60,10 +45,7 @@ pub struct ScanDependencyTreeUseCase {
     remote_registry: Arc<dyn RemoteNpmRegistryPort>,
     audit: Arc<dyn NpmAuditPort>,
     results: Arc<dyn DependencyAuditRepositoryPort>,
-    scans: Arc<Semaphore>,
     limits: ScanLimits,
-    /// When each (user, repository) last asked for a manual rescan.
-    manual_scans: Mutex<HashMap<(Uuid, Uuid), Instant>>,
 }
 
 impl ScanDependencyTreeUseCase {
@@ -73,47 +55,20 @@ impl ScanDependencyTreeUseCase {
         audit: Arc<dyn NpmAuditPort>,
         results: Arc<dyn DependencyAuditRepositoryPort>,
     ) -> Self {
-        let limits = ScanLimits::default();
-        Self { packages, remote_registry, audit, results, scans: Arc::new(Semaphore::new(limits.concurrent_scans)), limits, manual_scans: Mutex::new(HashMap::new()) }
+        Self { packages, remote_registry, audit, results, limits: ScanLimits::default() }
     }
 
     pub fn with_limits(mut self, limits: ScanLimits) -> Self {
-        self.scans = Arc::new(Semaphore::new(limits.concurrent_scans));
         self.limits = limits;
         self
     }
 
-    /// A rescan asked for by `requested_by`: at most one per `manual_interval` for each user and repository, and it gives up
-    /// after `slot_wait` if all the scan slots stay taken.
-    pub async fn execute(&self, requested_by: Uuid, repository_id: Uuid, name: &NpmPackageName, version: &NpmVersion) -> Result<DependencyAuditResult, ApplicationError> {
-        self.check_rescan_rate(requested_by, repository_id)?;
-        let _turn = match tokio::time::timeout(self.limits.slot_wait, self.scans.acquire()).await {
-            Ok(turn) => turn.map_err(|e| DomainError::Infrastructure(e.to_string()))?,
-            Err(_) => return Err(ApplicationError::DependencyScanBusy),
-        };
-        self.scan(repository_id, name, version).await
-    }
-
-    fn check_rescan_rate(&self, requested_by: Uuid, repository_id: Uuid) -> Result<(), ApplicationError> {
-        let now = Instant::now();
-        let mut recent = self.manual_scans.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        recent.retain(|_, asked_at| now.duration_since(*asked_at) < self.limits.manual_interval);
-        if recent.contains_key(&(requested_by, repository_id)) {
-            return Err(ApplicationError::DependencyScanRateLimited);
-        }
-        recent.insert((requested_by, repository_id), now);
-        Ok(())
-    }
-
-    /// For the scan after a publish: `None`, doing nothing, when scans are already running. The manual rescan covers it.
-    pub async fn execute_unless_busy(&self, repository_id: Uuid, name: &NpmPackageName, version: &NpmVersion) -> Result<Option<DependencyAuditResult>, ApplicationError> {
-        let Ok(_turn) = self.scans.try_acquire() else { return Ok(None) };
-        Ok(Some(self.scan(repository_id, name, version).await?))
-    }
-
-    async fn scan(&self, repository_id: Uuid, name: &NpmPackageName, version: &NpmVersion) -> Result<DependencyAuditResult, ApplicationError> {
-        let package = self.packages.find_package(repository_id, name).await?.ok_or(ApplicationError::NpmPackageNotFound)?;
-        let root_version = self.packages.find_version(package.id, version).await?.ok_or(ApplicationError::NpmVersionNotFound)?;
+    /// Fails rather than save a result that would read as healthy when the registry or the advisory service did not
+    /// answer.
+    pub async fn execute(&self, version_id: Uuid) -> Result<DependencyAuditResult, ScanError> {
+        let gone = || ScanError::new(ScanFailure::ArtifactUnavailable, "the version was unpublished before its scan");
+        let root_version = self.packages.find_version_by_id(version_id).await?.ok_or_else(gone)?;
+        let repository_id = self.packages.find_by_id(root_version.npm_package_id).await?.ok_or_else(gone)?.package_repository_id;
 
         let mut visited: HashSet<(String, String)> = HashSet::new();
         let mut to_audit: HashMap<String, Vec<String>> = HashMap::new();
@@ -123,6 +78,8 @@ impl ScanDependencyTreeUseCase {
 
         let deadline = tokio::time::Instant::now() + self.limits.deadline;
         let mut requests = 0usize;
+        let mut failed_requests = 0usize;
+        let mut last_failure = String::new();
         let (root_dependencies, root_overflow) = extract_dependencies(&root_version.manifest, self.limits.max_dependencies_per_manifest);
         truncated |= root_overflow;
         let mut queue: VecDeque<(String, String, usize)> = root_dependencies.into_iter().map(|(dep_name, range)| (dep_name, range, 1)).collect();
@@ -142,7 +99,7 @@ impl ScanDependencyTreeUseCase {
                 None => {
                     let fetched = match NpmPackageName::parse(&dep_name) {
                         Ok(parsed) if self.packages.find_package(repository_id, &parsed).await?.is_some() => None,
-                        // `.ok().flatten()` turns a fetch error and an upstream 404 into "skip".
+                        // An upstream 404 is skipped. An error is too, but counted: see below.
                         Ok(parsed) => {
                             if requests >= self.limits.max_requests {
                                 truncated = true;
@@ -150,7 +107,12 @@ impl ScanDependencyTreeUseCase {
                             }
                             requests += 1;
                             match tokio::time::timeout_at(deadline, self.remote_registry.fetch_metadata(PUBLIC_REGISTRY_BASE_URL, &parsed, None, None)).await {
-                                Ok(fetched) => fetched.ok().flatten().map(|full| slim_packument(&full)),
+                                Ok(Ok(fetched)) => fetched.map(|full| slim_packument(&full)),
+                                Ok(Err(error)) => {
+                                    failed_requests += 1;
+                                    last_failure = error.to_string();
+                                    None
+                                }
                                 Err(_) => {
                                     truncated = true;
                                     break;
@@ -185,7 +147,24 @@ impl ScanDependencyTreeUseCase {
             }
         }
 
-        let raw = if to_audit.is_empty() { serde_json::json!({}) } else { self.audit.check_bulk_raw(&to_audit).await? };
+        // One package that cannot be read leaves a partial tree. More than one in ten means the registry is down, and a
+        // tree with holes that size says nothing.
+        if failed_requests * 10 > requests {
+            return Err(ScanError::new(ScanFailure::RegistryUnavailable, format!("{failed_requests} of {requests} lookups failed, the last one with: {last_failure}")));
+        }
+        truncated |= failed_requests > 0;
+        if visited.is_empty() && tokio::time::Instant::now() >= deadline {
+            return Err(ScanError::new(ScanFailure::TimedOut, "no dependency could be read in time"));
+        }
+
+        let raw = if to_audit.is_empty() {
+            serde_json::json!({})
+        } else {
+            self.audit.check_bulk_raw(&to_audit).await.map_err(|e| ScanError::new(ScanFailure::DatabaseUnavailable, e.to_string()))?
+        };
+        if !raw.is_object() {
+            return Err(ScanError::new(ScanFailure::DatabaseUnavailable, "the advisory service answered something other than a list of advisories"));
+        }
         let advisories_by_name = parse_advisories(&raw);
 
         let mut findings = Vec::new();
@@ -197,13 +176,14 @@ impl ScanDependencyTreeUseCase {
                         dependency_name: dep_name.clone(),
                         dependency_version: dep_version.clone(),
                         advisory: advisory.clone(),
+                        discovered_at: None,
                     });
                 }
             }
         }
         findings.sort_by(|a, b| a.dependency_name.cmp(&b.dependency_name).then(a.dependency_version.cmp(&b.dependency_version)).then(a.advisory.id.cmp(&b.advisory.id)));
 
-        let result = DependencyAuditResult {
+        let mut result = DependencyAuditResult {
             id: Uuid::new_v4(),
             npm_package_version_id: root_version.id,
             scanned_at: OffsetDateTime::now_utc(),
@@ -211,6 +191,7 @@ impl ScanDependencyTreeUseCase {
             truncated,
             findings,
         };
+        result.date_discoveries(self.results.find_latest_for_version(root_version.id).await?.as_ref());
         self.results.save(&result).await?;
         Ok(result)
     }
@@ -220,11 +201,12 @@ impl ScanDependencyTreeUseCase {
 pub struct GetDependencyAuditResultUseCase {
     packages: Arc<dyn NpmPackageRepositoryPort>,
     results: Arc<dyn DependencyAuditRepositoryPort>,
+    scans: Arc<dyn ScanQueuePort>,
 }
 
 impl GetDependencyAuditResultUseCase {
-    pub fn new(packages: Arc<dyn NpmPackageRepositoryPort>, results: Arc<dyn DependencyAuditRepositoryPort>) -> Self {
-        Self { packages, results }
+    pub fn new(packages: Arc<dyn NpmPackageRepositoryPort>, results: Arc<dyn DependencyAuditRepositoryPort>, scans: Arc<dyn ScanQueuePort>) -> Self {
+        Self { packages, results, scans }
     }
 
     pub async fn execute(
@@ -232,10 +214,10 @@ impl GetDependencyAuditResultUseCase {
         repository_id: Uuid,
         name: &NpmPackageName,
         version: &NpmVersion,
-    ) -> Result<Option<DependencyAuditResult>, ApplicationError> {
-        let Some(package) = self.packages.find_package(repository_id, name).await? else { return Ok(None) };
-        let Some(root_version) = self.packages.find_version(package.id, version).await? else { return Ok(None) };
-        Ok(self.results.find_latest_for_version(root_version.id).await?)
+    ) -> Result<ScanReport<DependencyAuditResult>, ApplicationError> {
+        let Some(package) = self.packages.find_package(repository_id, name).await? else { return Ok(ScanReport::none()) };
+        let Some(root_version) = self.packages.find_version(package.id, version).await? else { return Ok(ScanReport::none()) };
+        Ok(ScanReport { scan: self.scans.find(ScanTarget::NpmVersion(root_version.id)).await?, result: self.results.find_latest_for_version(root_version.id).await? })
     }
 }
 
@@ -310,6 +292,7 @@ fn version_satisfies_range(version_str: &str, range: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::use_cases::artifact_scan_test_support::FakeScanQueue;
     use crate::use_cases::npm_test_support::{FakeDependencyAuditResults, FakeNpmAudit, FakePackages, FakeRemoteRegistry};
     use artiferris_domain::npm_audit::NpmAdvisory;
     use artiferris_domain::npm_package::{NpmPackage, NpmPackageOrigin, NpmPackageVersion};
@@ -397,11 +380,11 @@ mod tests {
     #[tokio::test]
     async fn a_direct_dependency_with_a_known_advisory_is_reported() {
         let h = Harness::new();
-        h.seed_root(manifest_with_deps(&[("minimist", "^0.0.8")])).await;
+        let version_id = h.seed_root(manifest_with_deps(&[("minimist", "^0.0.8")])).await;
         h.remote.set_package("minimist", packument(&[("0.0.8", serde_json::json!({}))]));
         h.audit.set_bulk_response(serde_json::json!({ "minimist": [sample_advisory(1, "<0.2.4")] }));
 
-        let result = h.use_case().execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
+        let result = h.use_case().execute(version_id).await.unwrap();
 
         assert_eq!(result.packages_scanned, 1);
         assert!(!result.truncated);
@@ -415,12 +398,12 @@ mod tests {
     #[tokio::test]
     async fn a_transitive_dependency_two_levels_deep_is_walked_and_audited() {
         let h = Harness::new();
-        h.seed_root(manifest_with_deps(&[("a", "^1.0.0")])).await;
+        let version_id = h.seed_root(manifest_with_deps(&[("a", "^1.0.0")])).await;
         h.remote.set_package("a", packument(&[("1.0.0", manifest_with_deps(&[("b", "^2.0.0")]))]));
         h.remote.set_package("b", packument(&[("2.0.0", serde_json::json!({}))]));
         h.audit.set_bulk_response(serde_json::json!({ "b": [sample_advisory(2, "<3.0.0")] }));
 
-        let result = h.use_case().execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
+        let result = h.use_case().execute(version_id).await.unwrap();
 
         assert_eq!(result.packages_scanned, 2);
         assert_eq!(result.findings.len(), 1);
@@ -433,11 +416,11 @@ mod tests {
     #[tokio::test]
     async fn a_dependency_cycle_does_not_loop_forever_and_each_pair_is_visited_once() {
         let h = Harness::new();
-        h.seed_root(manifest_with_deps(&[("a", "^1.0.0")])).await;
+        let version_id = h.seed_root(manifest_with_deps(&[("a", "^1.0.0")])).await;
         h.remote.set_package("a", packument(&[("1.0.0", manifest_with_deps(&[("b", "^1.0.0")]))]));
         h.remote.set_package("b", packument(&[("1.0.0", manifest_with_deps(&[("a", "^1.0.0")]))]));
 
-        let result = h.use_case().execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
+        let result = h.use_case().execute(version_id).await.unwrap();
 
         assert_eq!(result.packages_scanned, 2);
         assert!(!result.truncated);
@@ -446,10 +429,10 @@ mod tests {
     #[tokio::test]
     async fn an_unresolvable_range_is_skipped_without_failing_the_scan() {
         let h = Harness::new();
-        h.seed_root(manifest_with_deps(&[("a", "^9.0.0")])).await;
+        let version_id = h.seed_root(manifest_with_deps(&[("a", "^9.0.0")])).await;
         h.remote.set_package("a", packument(&[("1.0.0", serde_json::json!({}))]));
 
-        let result = h.use_case().execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
+        let result = h.use_case().execute(version_id).await.unwrap();
 
         assert_eq!(result.packages_scanned, 0);
         assert!(result.findings.is_empty());
@@ -458,10 +441,10 @@ mod tests {
     #[tokio::test]
     async fn a_package_missing_from_the_public_registry_is_skipped_without_failing_the_scan() {
         let h = Harness::new();
-        h.seed_root(manifest_with_deps(&[("totally-unpublished-pkg", "^1.0.0")])).await;
+        let version_id = h.seed_root(manifest_with_deps(&[("totally-unpublished-pkg", "^1.0.0")])).await;
         *h.remote.metadata_response.lock().unwrap() = None;
 
-        let result = h.use_case().execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
+        let result = h.use_case().execute(version_id).await.unwrap();
 
         assert_eq!(result.packages_scanned, 0);
     }
@@ -470,14 +453,14 @@ mod tests {
     async fn a_chain_deeper_than_the_depth_cap_is_reported_as_truncated() {
         let h = Harness::new();
         let chain_len = 15;
-        h.seed_root(manifest_with_deps(&[("dep-0", "^1.0.0")])).await;
+        let version_id = h.seed_root(manifest_with_deps(&[("dep-0", "^1.0.0")])).await;
         for i in 0..chain_len {
             let next = format!("dep-{}", i + 1);
             let manifest = if i + 1 < chain_len { manifest_with_deps(&[(next.as_str(), "^1.0.0")]) } else { serde_json::json!({}) };
             h.remote.set_package(&format!("dep-{i}"), packument(&[("1.0.0", manifest)]));
         }
 
-        let result = h.use_case().execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
+        let result = h.use_case().execute(version_id).await.unwrap();
 
         assert!(result.truncated);
         assert_eq!(result.packages_scanned, MAX_DEPTH as i32);
@@ -489,55 +472,15 @@ mod tests {
         let extra = MAX_PACKAGES + 5;
         let deps: Vec<(String, String)> = (0..extra).map(|i| (format!("dep-{i}"), "^1.0.0".to_string())).collect();
         let deps_refs: Vec<(&str, &str)> = deps.iter().map(|(n, r)| (n.as_str(), r.as_str())).collect();
-        h.seed_root(manifest_with_deps(&deps_refs)).await;
+        let version_id = h.seed_root(manifest_with_deps(&deps_refs)).await;
         for (name, _) in &deps {
             h.remote.set_package(name, packument(&[("1.0.0", serde_json::json!({}))]));
         }
 
-        let result = h.use_case().execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
+        let result = h.use_case().execute(version_id).await.unwrap();
 
         assert!(result.truncated);
         assert_eq!(result.packages_scanned, MAX_PACKAGES as i32);
-    }
-
-    #[tokio::test]
-    async fn scanning_an_unknown_package_fails_with_not_found() {
-        let h = Harness::new();
-        let err = h.use_case().execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap_err();
-        assert!(matches!(err, ApplicationError::NpmPackageNotFound));
-    }
-
-    #[tokio::test]
-    async fn scanning_an_unknown_version_fails_with_not_found() {
-        let h = Harness::new();
-        h.seed_root(serde_json::json!({})).await;
-        let err = h.use_case().execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("9.9.9").unwrap()).await.unwrap_err();
-        assert!(matches!(err, ApplicationError::NpmVersionNotFound));
-    }
-
-    #[tokio::test]
-    async fn get_dependency_audit_result_returns_none_when_never_scanned() {
-        let h = Harness::new();
-        h.seed_root(manifest_with_deps(&[])).await;
-        let use_case = GetDependencyAuditResultUseCase::new(h.packages.clone(), h.results.clone());
-
-        let result = use_case.execute(h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
-
-        assert!(result.is_none());
-    }
-
-    #[tokio::test]
-    async fn get_dependency_audit_result_returns_the_last_scan() {
-        let h = Harness::new();
-        h.seed_root(manifest_with_deps(&[("minimist", "^0.0.8")])).await;
-        h.remote.set_package("minimist", packument(&[("0.0.8", serde_json::json!({}))]));
-
-        h.use_case().execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
-        let use_case = GetDependencyAuditResultUseCase::new(h.packages.clone(), h.results.clone());
-        let result = use_case.execute(h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
-
-        assert!(result.is_some());
-        assert_eq!(result.unwrap().packages_scanned, 1);
     }
 
     #[test]
@@ -589,29 +532,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_scan_after_a_publish_gives_way_when_scans_are_already_running() {
-        let h = Harness::new();
-        h.seed_root(manifest_with_deps(&[])).await;
-        let use_case = h.use_case();
-        let version = NpmVersion::parse("1.0.0").unwrap();
-        let running = use_case.scans.clone().try_acquire_many_owned(MAX_CONCURRENT_SCANS as u32).unwrap();
-
-        assert!(use_case.execute_unless_busy(h.repository_id, &h.name, &version).await.unwrap().is_none());
-        assert!(h.results.saved().is_empty());
-
-        drop(running);
-        assert!(use_case.execute_unless_busy(h.repository_id, &h.name, &version).await.unwrap().is_some());
-    }
-
-    #[tokio::test]
     async fn a_dependency_this_repository_publishes_itself_is_never_looked_up_on_the_public_registry() {
         let h = Harness::new();
-        h.seed_root(manifest_with_deps(&[("corp-internal", "^1.0.0")])).await;
+        let version_id = h.seed_root(manifest_with_deps(&[("corp-internal", "^1.0.0")])).await;
         let internal = NpmPackage { id: Uuid::new_v4(), package_repository_id: h.repository_id, name: NpmPackageName::parse("corp-internal").unwrap(), created_at: OffsetDateTime::now_utc(), updated_at: OffsetDateTime::now_utc(), metadata_fetched_at: None, cached_metadata: None };
         h.packages.create_package(&internal).await.unwrap();
         h.remote.set_package("corp-internal", packument(&[("1.0.0", serde_json::json!({}))]));
 
-        let result = h.use_case().execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
+        let result = h.use_case().execute(version_id).await.unwrap();
 
         assert_eq!(result.packages_scanned, 0);
         assert_eq!(h.audit.checked_packages(), None, "nothing of it goes to the advisory service either");
@@ -642,11 +570,11 @@ mod tests {
     #[tokio::test]
     async fn dependency_names_that_resolve_to_nothing_still_count_against_the_request_budget() {
         let h = Harness::new();
-        h.seed_root(many_unknown_dependencies(200)).await;
+        let version_id = h.seed_root(many_unknown_dependencies(200)).await;
         *h.remote.metadata_response.lock().unwrap() = None;
         let use_case = h.use_case().with_limits(ScanLimits { max_requests: 25, ..limits() });
 
-        let result = use_case.execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
+        let result = use_case.execute(version_id).await.unwrap();
 
         assert_eq!(h.remote.metadata_fetches.load(std::sync::atomic::Ordering::SeqCst), 25, "one request per unknown name, up to the budget");
         assert!(result.truncated);
@@ -655,11 +583,11 @@ mod tests {
     #[tokio::test]
     async fn a_manifest_with_more_dependencies_than_the_cap_is_read_only_up_to_it() {
         let h = Harness::new();
-        h.seed_root(many_unknown_dependencies(50)).await;
+        let version_id = h.seed_root(many_unknown_dependencies(50)).await;
         *h.remote.metadata_response.lock().unwrap() = None;
         let use_case = h.use_case().with_limits(ScanLimits { max_dependencies_per_manifest: 10, ..limits() });
 
-        let result = use_case.execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
+        let result = use_case.execute(version_id).await.unwrap();
 
         assert_eq!(h.remote.metadata_fetches.load(std::sync::atomic::Ordering::SeqCst), 10);
         assert!(result.truncated);
@@ -668,13 +596,13 @@ mod tests {
     #[tokio::test]
     async fn a_walk_that_outlasts_its_deadline_stops_and_is_marked_truncated() {
         let h = Harness::new();
-        h.seed_root(many_unknown_dependencies(100)).await;
-        *h.remote.metadata_response.lock().unwrap() = None;
+        let version_id = h.seed_root(many_unknown_dependencies(100)).await;
+        *h.remote.metadata_response.lock().unwrap() = Some(packument(&[("1.0.0", serde_json::json!({}))]));
         *h.remote.metadata_delay.lock().unwrap() = Duration::from_millis(40);
         let use_case = h.use_case().with_limits(ScanLimits { deadline: Duration::from_millis(150), ..limits() });
 
-        let started = Instant::now();
-        let result = use_case.execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await.unwrap();
+        let started = std::time::Instant::now();
+        let result = use_case.execute(version_id).await.unwrap();
 
         assert!(started.elapsed() < Duration::from_secs(2), "took {:?}", started.elapsed());
         assert!(h.remote.metadata_fetches.load(std::sync::atomic::Ordering::SeqCst) < 100);
@@ -683,32 +611,96 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_manual_rescan_gives_up_when_every_scan_slot_stays_taken() {
+    async fn a_walk_that_reads_nothing_in_time_fails_instead_of_reading_as_healthy() {
         let h = Harness::new();
-        h.seed_root(manifest_with_deps(&[])).await;
-        let use_case = h.use_case().with_limits(ScanLimits { slot_wait: Duration::from_millis(50), ..limits() });
-        let _running = use_case.scans.clone().try_acquire_many_owned(MAX_CONCURRENT_SCANS as u32).unwrap();
+        let version_id = h.seed_root(many_unknown_dependencies(3)).await;
+        *h.remote.metadata_delay.lock().unwrap() = Duration::from_millis(200);
+        let use_case = h.use_case().with_limits(ScanLimits { deadline: Duration::from_millis(20), ..limits() });
 
-        let result = use_case.execute(Uuid::new_v4(), h.repository_id, &h.name, &NpmVersion::parse("1.0.0").unwrap()).await;
+        let error = use_case.execute(version_id).await.unwrap_err();
 
-        assert!(matches!(result, Err(ApplicationError::DependencyScanBusy)), "{result:?}");
+        assert_eq!(error.failure, ScanFailure::TimedOut);
+        assert!(h.results.saved().is_empty());
     }
 
     #[tokio::test]
-    async fn one_user_cannot_ask_for_a_rescan_of_the_same_repository_over_and_over() {
+    async fn a_registry_that_does_not_answer_fails_the_scan() {
         let h = Harness::new();
-        h.seed_root(manifest_with_deps(&[])).await;
-        let use_case = h.use_case();
+        let version_id = h.seed_root(manifest_with_deps(&[("a", "^1.0.0"), ("b", "^1.0.0")])).await;
+        h.remote.set_package("a", packument(&[("1.0.0", serde_json::json!({}))]));
+        h.remote.failing_packages.lock().unwrap().insert("b".to_string());
+
+        let error = h.use_case().execute(version_id).await.unwrap_err();
+
+        assert_eq!(error.failure, ScanFailure::RegistryUnavailable);
+        assert!(h.results.saved().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_single_lookup_that_fails_among_many_only_marks_the_result_as_partial() {
+        let h = Harness::new();
+        let names: Vec<String> = (0..20).map(|i| format!("dep-{i}")).collect();
+        let deps: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "^1.0.0")).collect();
+        let version_id = h.seed_root(manifest_with_deps(&deps)).await;
+        *h.remote.metadata_response.lock().unwrap() = Some(packument(&[("1.0.0", serde_json::json!({}))]));
+        h.remote.failing_packages.lock().unwrap().insert("dep-7".to_string());
+
+        let result = h.use_case().execute(version_id).await.unwrap();
+
+        assert_eq!((result.packages_scanned, result.truncated), (19, true));
+    }
+
+    #[tokio::test]
+    async fn an_advisory_service_that_answers_nonsense_fails_the_scan() {
+        let h = Harness::new();
+        let version_id = h.seed_root(manifest_with_deps(&[("a", "^1.0.0")])).await;
+        h.remote.set_package("a", packument(&[("1.0.0", serde_json::json!({}))]));
+        h.audit.set_bulk_response(serde_json::json!("maintenance"));
+
+        let error = h.use_case().execute(version_id).await.unwrap_err();
+
+        assert_eq!(error.failure, ScanFailure::DatabaseUnavailable);
+        assert!(h.results.saved().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_flaw_published_after_the_first_scan_is_dated_by_the_scan_that_finds_it() {
+        let h = Harness::new();
+        let version_id = h.seed_root(manifest_with_deps(&[("a", "^1.0.0")])).await;
+        h.remote.set_package("a", packument(&[("1.0.0", serde_json::json!({}))]));
+        h.audit.set_bulk_response(serde_json::json!({ "a": [sample_advisory(1, "*")] }));
+        h.use_case().execute(version_id).await.unwrap();
+        h.audit.set_bulk_response(serde_json::json!({ "a": [sample_advisory(1, "*"), sample_advisory(2, "*")] }));
+
+        let second = h.use_case().execute(version_id).await.unwrap();
+
+        let mut discoveries: Vec<_> = second.findings.iter().map(|f| (f.advisory.id, f.discovered_at)).collect();
+        discoveries.sort();
+        assert_eq!(discoveries, vec![(1, None), (2, Some(second.scanned_at))]);
+    }
+
+    #[tokio::test]
+    async fn a_version_unpublished_before_its_scan_is_reported_as_gone() {
+        let error = Harness::new().use_case().execute(Uuid::new_v4()).await.unwrap_err();
+        assert_eq!(error.failure, ScanFailure::ArtifactUnavailable);
+    }
+
+    #[tokio::test]
+    async fn the_report_of_a_version_holds_its_state_and_its_last_result() {
+        let h = Harness::new();
+        let version_id = h.seed_root(manifest_with_deps(&[])).await;
+        let scans = Arc::new(FakeScanQueue::new());
+        let use_case = GetDependencyAuditResultUseCase::new(h.packages.clone(), h.results.clone(), scans.clone());
         let version = NpmVersion::parse("1.0.0").unwrap();
-        let (alice, bob) = (Uuid::new_v4(), Uuid::new_v4());
 
-        use_case.execute(alice, h.repository_id, &h.name, &version).await.unwrap();
-        let again = use_case.execute(alice, h.repository_id, &h.name, &version).await;
-        let someone_else = use_case.execute(bob, h.repository_id, &h.name, &version).await;
-        let other_repository = use_case.execute(alice, Uuid::new_v4(), &h.name, &version).await;
+        let before = use_case.execute(h.repository_id, &h.name, &version).await.unwrap();
+        assert!(before.scan.is_none() && before.result.is_none(), "never scanned");
 
-        assert!(matches!(again, Err(ApplicationError::DependencyScanRateLimited)), "{again:?}");
-        assert!(someone_else.is_ok());
-        assert!(!matches!(other_repository, Err(ApplicationError::DependencyScanRateLimited)), "another repository has its own allowance");
+        h.use_case().execute(version_id).await.unwrap();
+        scans.request(ScanTarget::NpmVersion(version_id), artiferris_domain::artifact_scan::ScanOrigin::Manual).await.unwrap();
+        let after = use_case.execute(h.repository_id, &h.name, &version).await.unwrap();
+
+        assert_eq!(after.scan.unwrap().status, artiferris_domain::artifact_scan::ScanStatus::Pending);
+        assert!(after.result.is_some(), "the old result stays readable while a new scan waits");
     }
 }
