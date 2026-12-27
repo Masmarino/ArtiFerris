@@ -32,7 +32,7 @@
     "@angular/router": "^22.3.4",
     "@angular/ssr": "^22.3.2",
     "@jsverse/transloco": "^8.4.1",
-    "@masmarino/gabarit": "^5.1.0",
+    "@masmarino/gabarit": "^1.0.4",
     "highlight.js": "^11.13.0",
     "rxjs": "~7.8.2",
     "tslib": "^2.9.1"
