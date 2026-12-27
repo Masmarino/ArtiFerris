@@ -892,8 +892,8 @@
       "database": "· base de vulnerabilidades del {{ date }}"
     },
     "danger": {
-      "deletePackage": "Elimina todas las versiones de <strong>{{ name }}</strong> y no se puede deshacer.",
-      "deleteImage": "Elimina todas las etiquetas de <strong>{{ name }}</strong> y no se puede deshacer.",
+      "deletePackage": "Elimina todas las versiones de {{ name }} y no se puede deshacer.",
+      "deleteImage": "Elimina todas las etiquetas de {{ name }} y no se puede deshacer.",
       "deleteAllPackage": "Eliminar todo el paquete",
       "deleteAllImage": "Eliminar toda la imagen"
     },

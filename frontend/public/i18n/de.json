@@ -892,8 +892,8 @@
       "database": "· Schwachstellendatenbank vom {{ date }}"
     },
     "danger": {
-      "deletePackage": "Löscht alle Versionen von <strong>{{ name }}</strong> und kann nicht rückgängig gemacht werden.",
-      "deleteImage": "Löscht alle Tags von <strong>{{ name }}</strong> und kann nicht rückgängig gemacht werden.",
+      "deletePackage": "Löscht alle Versionen von {{ name }} und kann nicht rückgängig gemacht werden.",
+      "deleteImage": "Löscht alle Tags von {{ name }} und kann nicht rückgängig gemacht werden.",
       "deleteAllPackage": "Gesamtes Paket löschen",
       "deleteAllImage": "Gesamtes Image löschen"
     },

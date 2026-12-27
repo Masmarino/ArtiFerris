@@ -892,8 +892,8 @@
       "database": "· vulnerability database of {{ date }}"
     },
     "danger": {
-      "deletePackage": "Deletes all the versions of <strong>{{ name }}</strong> and cannot be undone.",
-      "deleteImage": "Deletes all the tags of <strong>{{ name }}</strong> and cannot be undone.",
+      "deletePackage": "Deletes all the versions of {{ name }} and cannot be undone.",
+      "deleteImage": "Deletes all the tags of {{ name }} and cannot be undone.",
       "deleteAllPackage": "Delete the whole package",
       "deleteAllImage": "Delete the whole image"
     },
