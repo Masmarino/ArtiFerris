@@ -27,7 +27,6 @@
     @switch (activeSection()) {
       @case ('password') {
         <gbt-card
-          variant="outlined"
           icon="lock"
           [heading]="'account.password.heading' | transloco"
           [description]="'account.password.description' | transloco: { min: minPasswordLength }"
@@ -123,7 +122,6 @@
       }
       @default {
         <gbt-card
-          variant="outlined"
           icon="user"
           [heading]="'account.profile.heading' | transloco"
           [description]="'account.profile.description' | transloco"

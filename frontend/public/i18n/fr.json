@@ -892,8 +892,8 @@
       "database": "· base de vulnérabilités du {{ date }}"
     },
     "danger": {
-      "deletePackage": "Supprime toutes les versions de <strong>{{ name }}</strong> et ne peut pas être annulé.",
-      "deleteImage": "Supprime toutes les étiquettes de <strong>{{ name }}</strong> et ne peut pas être annulé.",
+      "deletePackage": "Supprime toutes les versions de {{ name }} et ne peut pas être annulé.",
+      "deleteImage": "Supprime toutes les étiquettes de {{ name }} et ne peut pas être annulé.",
       "deleteAllPackage": "Supprimer tout le package",
       "deleteAllImage": "Supprimer toute l'image"
     },

@@ -892,8 +892,8 @@
       "database": "· database delle vulnerabilità del {{ date }}"
     },
     "danger": {
-      "deletePackage": "Elimina tutte le versioni di <strong>{{ name }}</strong> e non può essere annullato.",
-      "deleteImage": "Elimina tutti i tag di <strong>{{ name }}</strong> e non può essere annullato.",
+      "deletePackage": "Elimina tutte le versioni di {{ name }} e non può essere annullato.",
+      "deleteImage": "Elimina tutti i tag di {{ name }} e non può essere annullato.",
       "deleteAllPackage": "Elimina l'intero pacchetto",
       "deleteAllImage": "Elimina l'intera immagine"
     },

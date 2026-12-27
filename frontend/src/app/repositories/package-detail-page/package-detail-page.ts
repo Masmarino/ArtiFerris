@@ -10,6 +10,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core'
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop'
 import { ActivatedRoute, Router, RouterLink } from '@angular/router'
@@ -237,23 +238,8 @@ export class PackageDetailPage {
     effect(() => this.pageTitle.title.set(this.routeParams().name))
     effect(() => {
       const params = this.routeParams()
-      this.repositoryId = params.repositoryId
-      this.format = params.format
-      this.name = params.name
-      this.resetPackageState()
-      this.reload()
-      const stillCurrent = this.stillCurrentGuard()
-      this.repositoriesService.get(this.repositoryId).subscribe({
-        next: (repo) => {
-          if (!stillCurrent()) {
-            return
-          }
-          this.canWrite.set(repo.my_role === 'write' || repo.my_role === 'admin')
-        },
-        error: () => {
-          // canWrite stays false: the buttons are a convenience, the backend re-checks the role.
-        },
-      })
+      // The route alone starts a load: what loading reads must not start another.
+      untracked(() => this.open(params))
     })
   }
 
@@ -295,6 +281,26 @@ export class PackageDetailPage {
         current.name === requested.name
       )
     }
+  }
+
+  private open(params: { repositoryId: string; format: RepositoryFormat; name: string }): void {
+    this.repositoryId = params.repositoryId
+    this.format = params.format
+    this.name = params.name
+    this.resetPackageState()
+    this.reload()
+    const stillCurrent = this.stillCurrentGuard()
+    this.repositoriesService.get(this.repositoryId).subscribe({
+      next: (repo) => {
+        if (!stillCurrent()) {
+          return
+        }
+        this.canWrite.set(repo.my_role === 'write' || repo.my_role === 'admin')
+      },
+      error: () => {
+        // canWrite stays false: the buttons are a convenience, the backend re-checks the role.
+      },
+    })
   }
 
   private reload(): void {

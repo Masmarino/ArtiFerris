@@ -45,7 +45,7 @@
 .public-package-page__dist-tag {
   padding: 0.1875rem 0.5625rem;
   background: var(--bg-hover);
-  border-radius: var(--gbt-radius-badge, 3px);
+  border-radius: 999px;
   font-size: 0.75rem;
   font-family: var(--gbt-font-mono);
   color: var(--text-secondary);
@@ -183,7 +183,7 @@
 .package-detail__severity {
   flex-shrink: 0;
   padding: 0.125rem 0.5rem;
-  border-radius: var(--gbt-radius-badge, 3px);
+  border-radius: 999px;
   font-size: 0.6875rem;
   font-weight: 600;
   text-transform: uppercase;

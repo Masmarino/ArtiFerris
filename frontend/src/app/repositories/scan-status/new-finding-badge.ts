@@ -23,10 +23,10 @@ const NEW_FOR_MS = 14 * 24 * 60 * 60 * 1000
   styles: `
     .new-finding {
       margin-left: 0.5rem;
-      padding: 0.0625rem 0.375rem;
+      padding: 0.125rem 0.5rem;
       background: var(--color-error-bg);
       color: var(--color-error-text);
-      border-radius: var(--gbt-radius-badge, 3px);
+      border-radius: 999px;
       font-size: 0.6875rem;
       font-weight: 600;
     }
