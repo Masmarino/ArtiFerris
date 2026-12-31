@@ -59,14 +59,15 @@ await square(180, join(root, 'public/apple-touch-icon.png'), {
 })
 
 // The icons of site.webmanifest, for Android and an installed Chrome: two on a transparent ground, and a maskable one
-// that Android crops to its own shape, so the crab keeps inside the central circle of radius 40 %, on white like the
-// Apple touch icon.
+// that Android crops to its own shape, on white like the Apple touch icon. A Mac may show that last one uncropped, so the
+// crab is as large as the central circle of radius 40 % allows: 72 % of the icon, its claws just inside. The application
+// has the same file, frontend/public/icon-maskable-512.png.
 mkdirSync(join(root, 'public/icons'), { recursive: true })
 await square(192, join(root, 'public/icons/icon-192.png'))
 await square(512, join(root, 'public/icons/icon-512.png'))
 await square(512, join(root, 'public/icons/icon-maskable-512.png'), {
   background: { r: 255, g: 255, b: 255, alpha: 1 },
-  padding: 111,
+  padding: 72,
 })
 
 // Social previews, one per language: the title (from the site's own translations), a line on what the product covers
