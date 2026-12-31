@@ -53,6 +53,8 @@ versions suivent [SemVer](https://semver.org/lang/fr/). Chaque section sert de t
 
 ### Corrigé
 
+- L'application installée montre son crabe à la même taille quelle que soit l'icône que prend le système, 72 % de la largeur,
+  comme FerrisGit : dans le Dock d'un Mac, il était plus grand que celui de FerrisGit. L'icône découpable du site suit.
 - **Scans d'images simultanés** (#233) : plusieurs Trivy se disputaient le même cache, et la plupart échouaient sans que
   rien ne le montre. Les images privées sont désormais lues avec un accès interne, en lecture seule et limité au dépôt
   analysé.
